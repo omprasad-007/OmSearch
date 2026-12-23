@@ -54,6 +54,21 @@ class Settings(BaseSettings):
     MAX_BULK_INDEX_BATCH_SIZE: int = 100
     OPERATOR_API_KEY: str = "om-operator-secret-key-2026"
 
+    # Daily Automated Real-Web Crawler (Render & Scheduled Cron)
+    DAILY_CRAWLER_ENABLED: bool = True
+    DAILY_CRAWLER_TARGET_PAGES: int = 100
+    DAILY_CRAWLER_INTERVAL_HOURS: float = 24.0
+    DAILY_CRAWLER_STARTUP_DELAY_SECONDS: float = 60.0
+    DAILY_CRAWLER_PER_HOST_DELAY: float = 1.5
+    DAILY_CRAWLER_REQUEST_TIMEOUT: float = 10.0
+    DAILY_CRAWLER_RECRAWL_DAYS: int = 7
+    DAILY_CRAWLER_MAX_RESPONSE_BYTES: int = 1_048_576  # 1 MB safety cap for Render free tier
+    DAILY_CRAWLER_MAX_PAGES_PER_DOMAIN: int = 25
+    DAILY_CRAWLER_ARCHIVE_TO_DRIVE: bool = True
+    DAILY_CRAWLER_USER_AGENT: str = "OMSearchBot/1.0 (+https://omsearch.web.app; Search Engine Crawler)"
+    DAILY_CRAWLER_SEEDS_EXTRA: str = ""
+    DAILY_CRAWLER_RESPECT_ROBOTS: bool = True
+
     # Google Drive Storage & Cloud Architecture (Google One 5 TB)
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""

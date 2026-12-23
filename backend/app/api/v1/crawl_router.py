@@ -1,12 +1,20 @@
+import hmac
 import json
 import logging
 import threading
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Depends, Header, status, BackgroundTasks
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
+from app.ingestion.daily_crawler import (
+    get_daily_crawl_status,
+    is_daily_crawl_running,
+    run_daily_crawl_cycle,
+)
 from app.repositories.database import (
     get_db,
     get_db_manager,
@@ -20,6 +28,18 @@ from crawler.om_crawler.crawler_engine import CrawlerEngine
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/crawl", tags=["Crawler Management"])
+
+
+def _verify_operator_token(
+    x_operator_token: Optional[str] = Header(None, alias="X-Operator-Token"),
+) -> str:
+    settings = get_settings()
+    if not x_operator_token or not hmac.compare_digest(x_operator_token, settings.OPERATOR_API_KEY):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Unauthorized operator credentials: invalid or missing X-Operator-Token header",
+        )
+    return x_operator_token
 
 # Active background threads tracked by job_id
 ACTIVE_CRAWL_THREADS: Dict[int, threading.Thread] = {}
@@ -279,3 +299,85 @@ async def cancel_crawl_job(job_id: int, db: Session = Depends(get_db)):
     job.finished_at = datetime.now(timezone.utc)
     db.commit()
     return {"message": f"Job {job_id} cancelled", "status": "cancelled"}
+
+
+# --- Daily Automated Crawler Endpoints (Render / External Cron) ---
+
+class DailyCrawlRunRequest(BaseModel):
+    max_pages: Optional[int] = Field(default=None, ge=1, le=500, description="Target newly indexed pages for this run")
+    seed_urls: Optional[List[str]] = Field(default=None, max_length=30, description="Optional extra seed URLs")
+    archive_to_drive: Optional[bool] = Field(default=None, description="Override Google Drive archival for this run")
+    force: bool = Field(default=True, description="Run even if another daily crawl succeeded within the last interval")
+    wait: bool = Field(default=False, description="Await completion synchronously instead of running in background")
+
+    @field_validator("seed_urls")
+    @classmethod
+    def validate_extra_seeds(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        if v is None:
+            return None
+        cleaned = []
+        for url in v:
+            u = url.strip()
+            if not u.startswith(("http://", "https://")):
+                raise ValueError(f"Invalid seed URL scheme (must be http/https): {u}")
+            cleaned.append(u)
+        return cleaned
+
+
+@router.get(
+    "/daily/status",
+    summary="Daily Auto-Crawler Status",
+    description="Returns schedule configuration, live running state, frontier depth, and recent daily crawl runs.",
+)
+async def daily_crawl_status():
+    return get_daily_crawl_status()
+
+
+@router.post(
+    "/daily/run",
+    summary="Trigger Daily Auto-Crawl",
+    description=(
+        "Protected trigger endpoint designed for scheduled external cron jobs "
+        "(e.g. GitHub Actions) to run a bounded real-web daily crawl reliably on Render."
+    ),
+    dependencies=[Depends(_verify_operator_token)],
+)
+async def trigger_daily_crawl(
+    background_tasks: BackgroundTasks,
+    req: Optional[DailyCrawlRunRequest] = None,
+):
+    payload = req or DailyCrawlRunRequest()
+    if payload.wait:
+        result = await run_daily_crawl_cycle(
+            max_pages=payload.max_pages,
+            extra_seeds=payload.seed_urls,
+            archive_to_drive=payload.archive_to_drive,
+            force=payload.force,
+        )
+        return result
+
+    if is_daily_crawl_running():
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content={
+                "status": "already_running",
+                "message": "A daily crawl cycle is already in progress. Poll /api/v1/crawl/daily/status.",
+            },
+        )
+
+    background_tasks.add_task(
+        run_daily_crawl_cycle,
+        max_pages=payload.max_pages,
+        extra_seeds=payload.seed_urls,
+        archive_to_drive=payload.archive_to_drive,
+        force=payload.force,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_202_ACCEPTED,
+        content={
+            "status": "accepted",
+            "message": "Daily crawl triggered in background. Poll /api/v1/crawl/daily/status for progress.",
+            "target_pages": payload.max_pages or get_settings().DAILY_CRAWLER_TARGET_PAGES,
+            "force": payload.force,
+        },
+    )

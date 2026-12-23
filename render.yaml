@@ -5,7 +5,8 @@ services:
     region: oregon
     plan: free
     buildCommand: "pip install -r backend/requirements.txt"
-    startCommand: "cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 2"
+    startCommand: "cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1"
+    healthCheckPath: /api/v1/health
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.10
@@ -17,9 +18,35 @@ services:
         value: INFO
       - key: OPERATOR_API_KEY
         value: "om-operator-secret-key-2026"
+      - key: DAILY_CRAWLER_ENABLED
+        value: "true"
+      - key: DAILY_CRAWLER_TARGET_PAGES
+        value: "100"
+      - key: DAILY_CRAWLER_INTERVAL_HOURS
+        value: "24"
+      - key: DAILY_CRAWLER_STARTUP_DELAY_SECONDS
+        value: "60"
+      - key: DAILY_CRAWLER_PER_HOST_DELAY
+        value: "1.5"
+      - key: DAILY_CRAWLER_REQUEST_TIMEOUT
+        value: "10.0"
+      - key: DAILY_CRAWLER_RECRAWL_DAYS
+        value: "7"
+      - key: DAILY_CRAWLER_MAX_RESPONSE_BYTES
+        value: "1048576"
+      - key: DAILY_CRAWLER_MAX_PAGES_PER_DOMAIN
+        value: "25"
+      - key: DAILY_CRAWLER_ARCHIVE_TO_DRIVE
+        value: "true"
+      - key: DAILY_CRAWLER_RESPECT_ROBOTS
+        value: "true"
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REFRESH_TOKEN
+        sync: false
+      - key: GOOGLE_ENCRYPTION_KEY
         sync: false
       - key: GOOGLE_REDIRECT_URI
         value: "https://omsearch.onrender.com/api/v1/storage/google-drive/callback"

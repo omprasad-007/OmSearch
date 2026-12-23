@@ -1,0 +1,164 @@
+name: Daily Render Auto-Crawl Trigger
+
+on:
+  schedule:
+    # Runs once daily at 02:00 UTC (07:30 IST).
+    # Free alternative to Render paid Cron Jobs; wakes Render free-tier service reliably.
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      max_pages:
+        description: 'Target newly indexed pages for this run (1-500)'
+        required: false
+        default: '100'
+      force:
+        description: 'Force run even if another crawl completed in the last 24h'
+        required: false
+        default: 'true'
+
+concurrency:
+  group: daily-render-crawl
+  cancel-in-progress: false
+
+jobs:
+  trigger-daily-crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    env:
+      RENDER_BACKEND_URL: ${{ secrets.RENDER_BACKEND_URL || 'https://omsearch.onrender.com' }}
+      OPERATOR_API_KEY: ${{ secrets.OPERATOR_API_KEY }}
+      MAX_PAGES: ${{ github.event.inputs.max_pages || '100' }}
+      FORCE_RUN: ${{ github.event.inputs.force || 'true' }}
+
+    steps:
+      - name: Validate Required Secrets
+        run: |
+          if [ -z "$OPERATOR_API_KEY" ]; then
+            echo "::error::Missing OPERATOR_API_KEY repository secret. Add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          echo "Target backend: $RENDER_BACKEND_URL"
+
+      - name: Wake Render Service & Wait for Health Check
+        run: |
+          BASE_URL="${RENDER_BACKEND_URL%/}"
+          for i in $(seq 1 20); do
+            HTTP_CODE=$(curl -s -o /tmp/health.json -w "%{http_code}" --max-time 20 "$BASE_URL/api/v1/health" || echo "000")
+            echo "Attempt $i/20: /api/v1/health -> HTTP $HTTP_CODE"
+            if [ "$HTTP_CODE" = "200" ]; then
+              cat /tmp/health.json
+              echo ""
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Render backend failed to become healthy within timeout."
+          exit 1
+
+      - name: Trigger Daily Real-Web Crawl & Monitor Completion
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+
+          base_url = os.environ["RENDER_BACKEND_URL"].rstrip("/")
+          token = os.environ["OPERATOR_API_KEY"]
+          max_pages = max(1, min(500, int(os.environ.get("MAX_PAGES", "100"))))
+          force = os.environ.get("FORCE_RUN", "true").lower() in ("true", "1", "yes")
+
+          def api_request(method, path, payload=None, timeout=30):
+              url = f"{base_url}{path}"
+              data = json.dumps(payload).encode("utf-8") if payload is not None else None
+              headers = {
+                  "X-Operator-Token": token,
+                  "Accept": "application/json",
+              }
+              if data is not None:
+                  headers["Content-Type"] = "application/json"
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              with urllib.request.urlopen(req, timeout=timeout) as resp:
+                  return resp.status, json.loads(resp.read().decode("utf-8"))
+
+          # Record previous run id so we wait for the newly created job
+          _, before = api_request("GET", "/api/v1/crawl/daily/status")
+          before_last = before.get("last_run") or {}
+          before_id = before_last.get("id")
+
+          # Trigger crawl in background so proxy timeouts cannot interrupt it
+          trigger_code, trigger_resp = api_request(
+              "POST",
+              "/api/v1/crawl/daily/run",
+              payload={"max_pages": max_pages, "force": force, "wait": False},
+          )
+          print(f"Trigger response (HTTP {trigger_code}): {json.dumps(trigger_resp)}")
+
+          if trigger_resp.get("status") == "skipped_recent":
+              print("Crawl skipped because a recent run already completed.")
+              sys.exit(0)
+
+          # Poll until job finishes (up to 18 minutes)
+          deadline = time.time() + 18 * 60
+          final_run = None
+          final_status = None
+          while time.time() < deadline:
+              time.sleep(15)
+              try:
+                  _, st = api_request("GET", "/api/v1/crawl/daily/status")
+              except Exception as exc:
+                  print(f"Status poll transient error: {exc}", flush=True)
+                  continue
+
+              last_run = st.get("last_run") or {}
+              run_id = last_run.get("id")
+              run_status = last_run.get("status")
+              is_running = st.get("is_running", False)
+              print(
+                  f"Poll: is_running={is_running} job_id={run_id} status={run_status} "
+                  f"indexed={last_run.get('indexed_urls')} failed={last_run.get('failed_urls')} "
+                  f"total_docs={st.get('total_indexed_documents')} frontier={st.get('frontier_queued_urls')}",
+                  flush=True,
+              )
+
+              if run_id and run_id != before_id and run_status in ("completed", "failed", "cancelled"):
+                  final_run = last_run
+                  final_status = st
+                  break
+              if not is_running and trigger_resp.get("status") == "already_running" and run_status in ("completed", "failed", "cancelled"):
+                  final_run = last_run
+                  final_status = st
+                  break
+              # If force=false and no new job started after 2 polls, exit cleanly
+              if not force and not is_running and run_id == before_id and (time.time() > deadline - 17 * 60):
+                  print("No new run started (recent completed run satisfies interval).")
+                  sys.exit(0)
+
+          if not final_run:
+              print("::error::Timed out waiting for daily crawl job to finish.", flush=True)
+              sys.exit(1)
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as sf:
+                  sf.write("## Daily Render Auto-Crawl Summary\n\n")
+                  sf.write(f"- **Job ID:** `{final_run.get('id')}`\n")
+                  sf.write(f"- **Status:** `{final_run.get('status')}`\n")
+                  sf.write(f"- **Indexed URLs:** `{final_run.get('indexed_urls')}`\n")
+                  sf.write(f"- **Processed URLs:** `{final_run.get('processed_urls')}`\n")
+                  sf.write(f"- **Failed URLs:** `{final_run.get('failed_urls')}`\n")
+                  sf.write(f"- **Total Indexed Docs:** `{final_status.get('total_indexed_documents')}`\n")
+                  sf.write(f"- **Frontier Queued URLs:** `{final_status.get('frontier_queued_urls')}`\n")
+                  sf.write(f"- **Drive Backup:** `{json.dumps(final_run.get('drive_backup'))}`\n")
+                  if final_run.get("error_message"):
+                      sf.write(f"- **Error:** `{final_run.get('error_message')}`\n")
+
+          if final_run.get("status") != "completed":
+              print(f"::error::Daily crawl ended with status={final_run.get('status')} error={final_run.get('error_message')}", flush=True)
+              sys.exit(1)
+
+          print("Daily Render crawl completed successfully!")
+          PY

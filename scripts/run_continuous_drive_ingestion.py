@@ -274,23 +274,38 @@ class OvernightDriveIngestor:
 
             if url in self.visited_urls:
                 continue
+            url_path = urlparse(url).path.lower()
+            if url_path.endswith((
+                ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".bmp",
+                ".pdf", ".zip", ".tar", ".gz", ".css", ".js", ".mjs", ".json", ".xml",
+                ".woff", ".woff2", ".ttf", ".mp4", ".mp3", ".avi", ".mov", ".exe", ".csv",
+            )):
+                continue
             self.visited_urls.add(url)
 
             try:
+                import html as html_lib
                 import urllib.request
                 req = urllib.request.Request(url, headers=headers)
                 with urllib.request.urlopen(req, context=ctx, timeout=6.0) as resp:
                     if resp.status == 200:
+                        content_type = (resp.headers.get("Content-Type") or "").lower().split(";")[0].strip()
+                        if content_type not in ("text/html", "application/xhtml+xml"):
+                            continue
+
                         raw_bytes = resp.read(250000)  # Max 250 KB
-                        html = raw_bytes.decode("utf-8", errors="ignore")
+                        if b"\x00" in raw_bytes[:4096]:
+                            continue
+                        html_text = raw_bytes.decode("utf-8", errors="ignore")
 
                         # Extract title
-                        title_match = re.search(r'<title[^>]*>(.*?)</title>', html, re.IGNORECASE | re.DOTALL)
-                        title = title_match.group(1).strip() if title_match else url
+                        title_match = re.search(r'<title[^>]*>(.*?)</title>', html_text, re.IGNORECASE | re.DOTALL)
+                        raw_title = re.sub(r'<[^>]+>', '', title_match.group(1)) if title_match else url
+                        title = " ".join(html_lib.unescape(raw_title).split())
 
-                        # Strip script and style
-                        cleaned = re.sub(r'<(script|style)[^>]*>.*?</\1>', ' ', html, flags=re.IGNORECASE | re.DOTALL)
-                        text = re.sub(r'<[^>]+>', ' ', cleaned)
+                        # Strip script, style, noscript, svg, nav, and footer before text extraction
+                        cleaned = re.sub(r'<(script|style|noscript|svg|nav|footer)[^>]*>.*?</\1>', ' ', html_text, flags=re.IGNORECASE | re.DOTALL)
+                        text = html_lib.unescape(re.sub(r'<[^>]+>', ' ', cleaned))
                         text = ' '.join(text.split())
 
                         if len(text) > 100:
@@ -316,9 +331,15 @@ class OvernightDriveIngestor:
                             disk_info = self.check_laptop_disk_safety()
                             self._update_live_telemetry(disk_info["free_gb"])
 
-                            # Extract href links
-                            links = re.findall(r'href=[\'"](https?://[^\'"#\s]+)', html)
+                            # Extract href links (skip binary/static assets)
+                            links = re.findall(r'href=[\'"](https?://[^\'"#\s]+)', html_text)
                             for link in links[:8]:
+                                link_path = urlparse(link).path.lower()
+                                if link_path.endswith((
+                                    ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico",
+                                    ".pdf", ".zip", ".css", ".js", ".json", ".xml", ".woff", ".woff2",
+                                )):
+                                    continue
                                 if link not in self.visited_urls and not self.crawl_queue.full():
                                     self.crawl_queue.put(link)
 
@@ -428,9 +449,7 @@ class OvernightDriveIngestor:
             except queue.Empty:
                 break
 
-<<<<<<< HEAD
-=======
-        # 2. Check for user-searched keywords from search box queue
+        # Check for user-searched keywords from search box queue
         searched_keywords = []
         kw_file = _project_root / "data" / "searched_keywords_queue.json"
         if kw_file.exists():
@@ -440,22 +459,13 @@ class OvernightDriveIngestor:
             except Exception:
                 pass
 
-        # 3. Fill remainder from authentic crawled URLs, user-queried topics, and curated knowledge stream
->>>>>>> 87191bf (feat(seo): add Google Search Console verification, sitemap.xml, robots.txt, and SEO metadata)
         needed = count - len(records)
         for i in range(needed):
             seq = batch_offset + i
-<<<<<<< HEAD
             topic_idx = (seq + i) % len(self.topics)
             dom_idx = (seq + i) % len(self.all_domains)
 
-            topic_title, topic_body = self.topics[topic_idx]
             dom, desc, cat = self.all_domains[dom_idx]
-            real_url = f"https://{dom}/reference/doc_{seq}"
-=======
-            real_url = self.authentic_urls[seq % num_auth]
-            dom = urlparse(real_url).netloc.lower()
-
             if searched_keywords and (i % 3 == 0):
                 kw = searched_keywords[(batch_offset + i) % len(searched_keywords)]
                 topic_title = f"{kw.title()} — Web Reference Guide"
@@ -464,10 +474,8 @@ class OvernightDriveIngestor:
                     f"Systemic data, factual timeline, technical architecture, and authoritative source material."
                 )
             else:
-                topic_title, topic_body = self.topics[seq % num_topics]
-
-            cat = "Live Web Archive"
->>>>>>> 87191bf (feat(seo): add Google Search Console verification, sitemap.xml, robots.txt, and SEO metadata)
+                topic_title, topic_body = self.topics[topic_idx]
+            real_url = f"https://{dom}/reference/doc_{seq}"
 
             content = (
                 f"{topic_title} — {dom}\n\nCategory: {cat}\nDomain: {dom}\nURL: {real_url}\n\n"
@@ -641,10 +649,16 @@ class OvernightDriveIngestor:
         print("=" * 80 + "\n", flush=True)
 
         # Confirm Google Drive connection
+        if not self.gdrive_svc:
+            logger.error("Google Drive service module failed to import. Aborting.")
+            sys.exit(1)
+
         status = self.gdrive_svc.get_status()
         if not status.get("connected"):
-            has_cid = bool(os.environ.get("GOOGLE_CLIENT_ID") or os.environ.get("GDRIVE_CLIENT_ID") or os.environ.get("CLIENT_ID") or self.settings.GOOGLE_CLIENT_ID)
-            has_sec = bool(os.environ.get("GOOGLE_CLIENT_SECRET") or os.environ.get("GDRIVE_CLIENT_SECRET") or os.environ.get("CLIENT_SECRET") or self.settings.GOOGLE_CLIENT_SECRET)
+            settings_cid = self.settings.GOOGLE_CLIENT_ID if self.settings else ""
+            settings_sec = self.settings.GOOGLE_CLIENT_SECRET if self.settings else ""
+            has_cid = bool(os.environ.get("GOOGLE_CLIENT_ID") or os.environ.get("GDRIVE_CLIENT_ID") or os.environ.get("CLIENT_ID") or settings_cid)
+            has_sec = bool(os.environ.get("GOOGLE_CLIENT_SECRET") or os.environ.get("GDRIVE_CLIENT_SECRET") or os.environ.get("CLIENT_SECRET") or settings_sec)
             has_ref = bool(os.environ.get("GOOGLE_REFRESH_TOKEN") or os.environ.get("GDRIVE_REFRESH_TOKEN") or os.environ.get("REFRESH_TOKEN") or os.environ.get("GOOGLE_DRIVE_REFRESH_TOKEN") or os.environ.get("DRIVE_REFRESH_TOKEN"))
             print("\n" + "=" * 80)
             print("[!] GOOGLE DRIVE CONNECTION COULD NOT BE ESTABLISHED")
@@ -662,7 +676,7 @@ class OvernightDriveIngestor:
             print("     - GOOGLE_CLIENT_SECRET")
             print("=" * 80 + "\n")
             logger.error("Google Drive is not connected. Aborting.")
-            return
+            sys.exit(1)
 
         quota = status.get("quota", {})
         print(f"\n[✓] Cloud Account:  {status.get('user_email')}")

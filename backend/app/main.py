@@ -50,13 +50,29 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("OpenSearch initialization warning: %s", e)
 
-    # Ensure rich multi-domain index with 13,500+ live crawled real-web pages
+    # Ensure rich multi-domain index with live crawled real-web pages & schedule daily crawler
+    import asyncio
+    from contextlib import suppress
+    daily_crawler_task = None
     try:
-        from app.ingestion.starter_corpus import ensure_starter_index, run_daily_render_crawler
+        from app.ingestion.starter_corpus import ensure_starter_index
+        from app.ingestion.daily_crawler import run_daily_render_crawler
         ensure_starter_index(min_docs=15000)
-        import asyncio
-        asyncio.create_task(run_daily_render_crawler(daily_target=1000))
-        logger.info("Starter corpus ensured & daily incremental crawler scheduled.")
+        if settings.DAILY_CRAWLER_ENABLED:
+            daily_crawler_task = asyncio.create_task(
+                run_daily_render_crawler(
+                    daily_target=settings.DAILY_CRAWLER_TARGET_PAGES,
+                    interval_hours=settings.DAILY_CRAWLER_INTERVAL_HOURS,
+                    startup_delay_seconds=settings.DAILY_CRAWLER_STARTUP_DELAY_SECONDS,
+                )
+            )
+            logger.info(
+                "Starter corpus ensured & daily incremental crawler scheduled (target=%d pages / %.1fh).",
+                settings.DAILY_CRAWLER_TARGET_PAGES,
+                settings.DAILY_CRAWLER_INTERVAL_HOURS,
+            )
+        else:
+            logger.info("Starter corpus ensured; in-process daily crawler disabled (use POST /api/v1/crawl/daily/run).")
     except Exception as e:
         logger.warning("Starter index initialization notice: %s", e)
 
@@ -70,6 +86,11 @@ async def lifespan(app: FastAPI):
         logger.debug("Search pipeline warmup notice: %s", e)
 
     yield
+
+    if daily_crawler_task is not None and not daily_crawler_task.done():
+        daily_crawler_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await daily_crawler_task
 
     logger.info("Shutting down %s...", settings.APP_NAME)
 

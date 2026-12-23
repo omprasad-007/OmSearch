@@ -6,33 +6,32 @@ Zero fake/synthetic URLs. Zero 404 links.
 import os
 import re
 import json
-import time
 import hashlib
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Dict, Any, Set
-from urllib.parse import urlparse, unquote, urljoin
-
-import httpx
+from urllib.parse import urlparse, unquote
 
 from app.repositories.sqlite_fts_repo import get_sqlite_fts_repo
+from app.ingestion.daily_crawler import (
+    DAILY_CRAWL_SEEDS,
+    run_daily_render_crawler,
+)
 
 logger = logging.getLogger("om_search.starter_corpus")
 
-# High-Authority Live Crawl Seeds for Daily Render Background Crawling
-DAILY_CRAWL_SEEDS = [
-    "https://docs.python.org/3/library/index.html",
-    "https://www.sqlite.org/docs.html",
-    "https://subversion.apache.org/quick-start.html",
-    "https://fastapi.tiangolo.com/tutorial/",
-    "https://kubernetes.io/docs/home/",
-    "https://docs.docker.com/get-started/",
-    "https://developer.mozilla.org/en-US/docs/Web/HTML",
-    "https://en.wikipedia.org/wiki/Portal:Contents",
-    "https://www.postgresql.org/docs/current/index.html",
-    "https://doc.rust-lang.org/book/",
+__all__ = [
+    "DAILY_CRAWL_SEEDS",
+    "purge_legacy_fake_urls",
+    "load_verified_curated_docs",
+    "load_and_index_crawled_urls",
+    "index_live_crawled_pages_from_json",
+    "ensure_starter_index",
+    "run_daily_render_crawler",
 ]
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
 def purge_legacy_fake_urls() -> int:
@@ -64,7 +63,7 @@ def load_verified_curated_docs() -> int:
     fts_repo = get_sqlite_fts_repo()
     curated_file = Path(__file__).resolve().parent / "verified_curated_urls.json"
     if not curated_file.exists():
-        curated_file = Path("scripts/verified_curated_urls.json")
+        curated_file = _PROJECT_ROOT / "scripts" / "verified_curated_urls.json"
 
     if not curated_file.exists():
         return 0
@@ -115,8 +114,8 @@ def load_and_index_crawled_urls() -> int:
     fts_repo = get_sqlite_fts_repo()
     candidates = [
         Path(__file__).resolve().parent / "crawled_urls.json",
+        _PROJECT_ROOT / "data" / "crawled_urls_unique.json",
         Path("data/crawled_urls_unique.json"),
-        Path(__file__).resolve().parents[2] / "data" / "crawled_urls_unique.json",
     ]
     urls_file = None
     for c in candidates:
@@ -186,9 +185,9 @@ def index_live_crawled_pages_from_json() -> int:
     """Index all rich live crawled web pages from crawled_pages.json and data/ batches into SQLite FTS5."""
     fts_repo = get_sqlite_fts_repo()
     candidates = [
-        Path(__file__).resolve().parents[2] / "frontend" / "public" / "crawled_pages.json",
+        _PROJECT_ROOT / "frontend" / "public" / "crawled_pages.json",
         Path("frontend/public/crawled_pages.json"),
-        Path(__file__).resolve().parents[2] / "data" / "crawled_batch_live.json",
+        _PROJECT_ROOT / "data" / "crawled_batch_live.json",
         Path("data/crawled_batch_live.json"),
     ]
     seen_urls: Set[str] = set()
@@ -271,114 +270,17 @@ def ensure_starter_index(min_docs: int = 10000) -> int:
     if curated_present < 30:
         load_verified_curated_docs()
 
-    # Step 4: Rebuild and verify FTS5 inverted index for instantaneous, accurate retrieval
+    # Step 4: Rebuild FTS5 index only when out of sync (avoids slow rebuilds on every Render boot)
     try:
-        conn.execute("INSERT INTO documents_fts(documents_fts) VALUES('rebuild');")
-        conn.commit()
+        doc_count = conn.execute("SELECT COUNT(*) FROM documents;").fetchone()[0]
+        fts_count = conn.execute("SELECT COUNT(*) FROM documents_fts;").fetchone()[0]
+        if fts_count != doc_count:
+            logger.info("FTS5 index out of sync (%d vs %d docs); rebuilding...", fts_count, doc_count)
+            conn.execute("INSERT INTO documents_fts(documents_fts) VALUES('rebuild');")
+            conn.commit()
     except Exception as e:
         logger.debug("FTS5 rebuild notice: %s", e)
 
     total_count = fts_repo.count()
     logger.info("Search index verified: %d authentic documents ready for retrieval.", total_count)
     return total_count
-
-
-async def run_daily_render_crawler(daily_target: int = 100):
-    """
-    Lightweight, genuine real-web background crawler for Render free-tier services.
-    Every 24 hours, fetches real web pages from curated seed sites (Python docs, SQLite, Wikipedia, MDN),
-    extracts outgoing links, verifies HTTP 200 status, and indexes authentic pages into SQLite FTS5.
-    Zero synthetic URLs. 100% verified working web pages.
-    """
-    import asyncio
-    await asyncio.sleep(20)  # Wait 20s after boot for clean startup
-    
-    headers = {
-        "User-Agent": "OMSearchBot/1.0 (+https://omsearch.web.app; Search Engine Crawler)",
-        "Accept": "text/html,application/xhtml+xml",
-        "Accept-Language": "en-US,en;q=0.9",
-    }
-    
-    while True:
-        try:
-            logger.info("Starting Render daily real-web crawl cycle (target: %d pages)...", daily_target)
-            fts_repo = get_sqlite_fts_repo()
-            indexed_today = 0
-            visited_urls: Set[str] = set()
-            crawl_queue = list(DAILY_CRAWL_SEEDS)
-
-            async with httpx.AsyncClient(timeout=10.0, follow_redirects=True, headers=headers) as client:
-                while crawl_queue and indexed_today < daily_target:
-                    target_url = crawl_queue.pop(0)
-                    if target_url in visited_urls:
-                        continue
-                    visited_urls.add(target_url)
-
-                    try:
-                        resp = await client.get(target_url)
-                        if resp.status_code == 200 and "text/html" in resp.headers.get("content-type", ""):
-                            html = resp.text
-                            # Extract page title
-                            title_match = re.search(r'<title[^>]*>(.*?)</title>', html, re.IGNORECASE | re.DOTALL)
-                            if title_match:
-                                raw_title = re.sub(r'<[^>]+>', '', title_match.group(1)).strip()
-                                page_title = " ".join(raw_title.split())
-                            else:
-                                page_title = urlparse(target_url).netloc
-
-                            # Extract meta description or body snippet
-                            desc_match = re.search(r'<meta[^>]*name=["\']description["\'][^>]*content=["\'](.*?)["\']', html, re.IGNORECASE)
-                            if desc_match:
-                                snippet = desc_match.group(1).strip()
-                            else:
-                                text_clean = re.sub(r'<[^>]+>', ' ', html)
-                                snippet = " ".join(text_clean.split())[:180] + "..."
-
-                            # Extract plain body text for indexing
-                            plain_body = " ".join(re.sub(r'<[^>]+>', ' ', html).split())[:3000]
-
-                            if len(plain_body) > 100:
-                                parsed = urlparse(str(resp.url))
-                                domain = parsed.netloc.lower()
-                                final_url = str(resp.url)
-                                doc_id = hashlib.sha256(final_url.encode()).hexdigest()[:16]
-
-                                doc = {
-                                    "id": doc_id,
-                                    "url": final_url,
-                                    "canonical_url": final_url,
-                                    "domain": domain,
-                                    "category": "Daily Web Crawl",
-                                    "title": page_title[:120],
-                                    "snippet": snippet[:250],
-                                    "content": f"{page_title}\n\nDomain: {domain}\nURL: {final_url}\n\n{plain_body}",
-                                    "content_hash": hashlib.sha256(plain_body.encode()).hexdigest(),
-                                    "language": "en",
-                                    "document_type": "live_web_page",
-                                    "published_at": "2026-01-01T00:00:00Z",
-                                    "indexed_at": datetime.now(timezone.utc).isoformat(),
-                                    "pagerank": 0.8,
-                                }
-                                fts_repo.index_document(doc)
-                                indexed_today += 1
-                                logger.info("Render crawler indexed: [%d/%d] %s", indexed_today, daily_target, final_url)
-
-                            # Extract outgoing links for continuation
-                            hrefs = re.findall(r'href=["\'](https?://[^"\']+)["\']', html, re.IGNORECASE)
-                            for href in hrefs[:8]:
-                                parsed_h = urlparse(href)
-                                if parsed_h.scheme in ("http", "https") and href not in visited_urls:
-                                    crawl_queue.append(href)
-
-                        # Gentle delay to stay within Render free-tier CPU limits
-                        await asyncio.sleep(2.0)
-                    except Exception as e:
-                        logger.debug("Render crawler fetch error for %s: %s", target_url, e)
-                        await asyncio.sleep(1.0)
-
-            logger.info("Render daily real-web crawl complete! Indexed %d authentic pages.", indexed_today)
-        except Exception as e:
-            logger.warning("Render daily crawler cycle notice: %s", e)
-
-        # Sleep 24 hours until next scheduled crawl
-        await asyncio.sleep(86400)

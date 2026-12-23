@@ -10,11 +10,25 @@ const OPERATOR_TOKEN = 'om-operator-secret-key-2026';
 
 export const IngestionDashboardModal: React.FC<IngestionDashboardProps> = ({ onClose }) => {
   const [telemetry, setTelemetry] = useState<any>(null);
+  const [dailyStatus, setDailyStatus] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [planResult, setPlanResult] = useState<any>(null);
 
+  const fetchDailyStatus = async () => {
+    try {
+      const resp = await fetch(`${API_BASE_URL}/api/v1/crawl/daily/status`);
+      if (resp.ok) {
+        const data = await resp.json();
+        setDailyStatus(data);
+      }
+    } catch {
+      // Backend may be cold-starting or offline; keep previous status
+    }
+  };
+
   const fetchTelemetry = async () => {
+    fetchDailyStatus();
     try {
       const resp = await fetch(`${API_BASE_URL}/api/v1/ingestion/status`, {
         headers: { 'X-Operator-Token': OPERATOR_TOKEN },
@@ -94,6 +108,26 @@ export const IngestionDashboardModal: React.FC<IngestionDashboardProps> = ({ onC
       fetchTelemetry();
     } catch (e) {
       setActionMessage('Control command failed.');
+    }
+  };
+
+  const handleTriggerDailyCrawl = async () => {
+    try {
+      setActionMessage('Triggering daily real-web crawl on backend...');
+      const resp = await fetch(`${API_BASE_URL}/api/v1/crawl/daily/run`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Operator-Token': OPERATOR_TOKEN,
+        },
+        body: JSON.stringify({ force: true, wait: false }),
+      });
+      const res = await resp.json();
+      setActionMessage(res.message || 'Daily crawl triggered.');
+      setTimeout(() => setActionMessage(null), 5000);
+      fetchDailyStatus();
+    } catch {
+      setActionMessage('Failed to trigger daily crawl.');
     }
   };
 
@@ -256,6 +290,66 @@ export const IngestionDashboardModal: React.FC<IngestionDashboardProps> = ({ onC
                   </div>
                 </div>
               </div>
+            </div>
+
+            {/* Daily Auto-Crawler Status (Render / GitHub Actions Cron) */}
+            <div className="p-4 bg-stone-950 border border-stone-800 rounded-lg">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h4 className="text-xs font-semibold text-stone-300 uppercase tracking-wider flex items-center gap-2">
+                  <RefreshCw size={14} className={dailyStatus?.is_running ? 'text-emerald-400 animate-spin' : 'text-orange-400'} />
+                  Daily Auto-Crawler (Render & Cron)
+                </h4>
+                <button
+                  onClick={handleTriggerDailyCrawl}
+                  disabled={Boolean(dailyStatus?.is_running)}
+                  className="px-3 py-1.5 bg-emerald-950/60 hover:bg-emerald-900/80 disabled:opacity-50 text-emerald-300 border border-emerald-700/60 rounded text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Play size={12} /> {dailyStatus?.is_running ? 'Running Now...' : 'Run Daily Crawl'}
+                </button>
+              </div>
+              {dailyStatus ? (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                  <div className="p-2 bg-stone-900/60 rounded border border-stone-800/60">
+                    <span className="text-[10px] text-stone-400 uppercase block">State</span>
+                    <span className={`font-semibold ${dailyStatus.is_running ? 'text-emerald-400' : dailyStatus.enabled ? 'text-stone-100' : 'text-amber-400'}`}>
+                      {dailyStatus.is_running ? 'RUNNING' : dailyStatus.enabled ? 'SCHEDULED' : 'DISABLED'}
+                    </span>
+                    <span className="text-[10px] text-stone-500 block">
+                      Every {dailyStatus.interval_hours}h · {dailyStatus.target_pages} pages
+                    </span>
+                  </div>
+                  <div className="p-2 bg-stone-900/60 rounded border border-stone-800/60">
+                    <span className="text-[10px] text-stone-400 uppercase block">Last Run</span>
+                    <span className="font-mono font-bold text-white">
+                      {dailyStatus.last_run ? `${dailyStatus.last_run.indexed_urls} indexed` : 'No runs yet'}
+                    </span>
+                    <span className="text-[10px] text-stone-500 block">
+                      {dailyStatus.last_run?.status || 'pending'}
+                      {dailyStatus.last_run?.drive_backup?.archived ? ' · Drive backed up' : ''}
+                    </span>
+                  </div>
+                  <div className="p-2 bg-stone-900/60 rounded border border-stone-800/60">
+                    <span className="text-[10px] text-stone-400 uppercase block">Frontier Queue</span>
+                    <span className="font-mono font-bold text-emerald-400">
+                      {(dailyStatus.frontier_queued_urls || 0).toLocaleString()}
+                    </span>
+                    <span className="text-[10px] text-stone-500 block">Pending URLs</span>
+                  </div>
+                  <div className="p-2 bg-stone-900/60 rounded border border-stone-800/60">
+                    <span className="text-[10px] text-stone-400 uppercase block">Next Due</span>
+                    <span className="font-mono text-[11px] text-stone-200 block truncate">
+                      {dailyStatus.next_scheduled_at ? new Date(dailyStatus.next_scheduled_at).toLocaleString() : '—'}
+                    </span>
+                    <span className="text-[10px] text-stone-500 block">
+                      Indexed: {(dailyStatus.total_indexed_documents || 0).toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-stone-500">
+                  Daily crawler endpoint unavailable right now (backend offline or waking up on Render).
+                </p>
+              )}
             </div>
 
             {/* Operator Control Deck */}

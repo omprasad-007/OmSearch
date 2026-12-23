@@ -1,31 +1,41 @@
-import re
-import time
 import logging
 import math
-from typing import Optional, List, Dict, Any
+import re
+import threading
+import time
 from datetime import datetime
+from typing import Any, Dict, List, Optional
 
 from app.core.config import Settings, get_settings
-from app.repositories.opensearch_repo import OpenSearchRepository, get_opensearch_repo
-from app.repositories.database import get_db_manager, PageAuthority
 from app.ranking.bm25 import build_bm25_search_query
-from app.ranking.query_processor import QueryProcessor, ProcessedQuery
-from app.ranking.synonyms import SynonymExpander
-from app.ranking.config import RankingConfig, DEFAULT_RANKING_CONFIG
-from app.ranking.features import FeatureExtractor
-from app.ranking.scorer import RerankingScorer
+from app.ranking.config import DEFAULT_RANKING_CONFIG, RankingConfig
 from app.ranking.deduplication import NearDuplicateSuppressor
+from app.ranking.features import FeatureExtractor
+from app.ranking.query_processor import STOP_WORDS, ProcessedQuery, QueryProcessor
+from app.ranking.scorer import RerankingScorer
+from app.ranking.synonyms import SynonymExpander
+from app.repositories.database import PageAuthority, get_db_manager
+from app.repositories.opensearch_repo import OpenSearchRepository, get_opensearch_repo
 from app.schemas.search import (
     SearchResponse,
     SearchResultItem,
-    SuggestionsResponse,
     SearchStatsResponse,
+    SuggestionsResponse,
+)
+from app.semantic.hybrid import reciprocal_rank_fusion
+from app.semantic.vector_store import VectorStore, get_vector_store
+from app.services.search_intelligence import (
+    generate_related_searches,
+    get_search_analytics_service,
+    passes_safe_search,
 )
 
-import threading
+logger = logging.getLogger(__name__)
+
 
 class SearchQueryCache:
     """Thread-safe TTL query cache for ultra-low-latency repeated queries."""
+
     def __init__(self, max_size: int = 2000, ttl_seconds: float = 120.0):
         self.max_size = max_size
         self.ttl = ttl_seconds
@@ -38,27 +48,24 @@ class SearchQueryCache:
                 t, val = self._cache[key]
                 if time.time() - t < self.ttl:
                     return val
-                else:
-                    del self._cache[key]
+                del self._cache[key]
         return None
 
     def set(self, key: str, val: Any):
         with self._lock:
             if len(self._cache) >= self.max_size:
-                # Evict oldest entry
                 oldest_key = min(self._cache.keys(), key=lambda k: self._cache[k][0])
                 del self._cache[oldest_key]
             self._cache[key] = (time.time(), val)
 
 
 _global_query_cache = SearchQueryCache()
-logger = logging.getLogger(__name__)
 _inflight_crawl_queries: set = set()
 _inflight_crawl_lock = threading.Lock()
 
 
 def _dispatch_background_crawl(query: str) -> None:
-    """Trigger on-demand crawling asynchronously so user searches stay sub-20ms."""
+    """Trigger on-demand crawling asynchronously so user searches stay fast."""
     key = query.strip().lower()
     if len(key) < 2:
         return
@@ -109,16 +116,98 @@ def _apply_domain_diversity(
     return primary + overflow
 
 
+def _matches_filters(
+    cand: Dict[str, Any],
+    *,
+    domain: Optional[str] = None,
+    language: Optional[str] = None,
+    content_type: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    exact_phrases: Optional[List[str]] = None,
+    excluded_terms: Optional[List[str]] = None,
+    safe_search: bool = True,
+) -> bool:
+    """Apply consistent validation & filtering across both keyword and hybrid/semantic candidates."""
+    if domain:
+        cand_dom = (cand.get("domain") or "").lower()
+        target_dom = domain.strip().lower()
+        if cand_dom != target_dom and not cand_dom.endswith(f".{target_dom}"):
+            return False
+
+    if language:
+        if (cand.get("language") or "en").lower() != language.strip().lower():
+            return False
+
+    if content_type:
+        if (cand.get("document_type") or "").lower() != content_type.strip().lower():
+            return False
+
+    if date_from or date_to:
+        raw_dt = str(cand.get("published_at") or cand.get("indexed_at") or "")
+        doc_date = raw_dt[:10] if len(raw_dt) >= 10 else ""
+        if date_from and (not doc_date or doc_date < date_from):
+            return False
+        if date_to and (not doc_date or doc_date > date_to):
+            return False
+
+    full_text = f"{cand.get('title', '')} {cand.get('snippet', '')} {cand.get('content', '')}".lower()
+    if exact_phrases:
+        for qp in exact_phrases:
+            if qp.lower() not in full_text:
+                return False
+
+    if excluded_terms:
+        for ex in excluded_terms:
+            if re.search(rf"\b{re.escape(ex.lower())}\b", full_text):
+                return False
+
+    if safe_search and not passes_safe_search(
+        cand.get("title", ""), cand.get("url", ""), cand.get("snippet", "")
+    ):
+        return False
+
+    return True
+
+
+def _format_hits(hit_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    formatted = []
+    for hit in hit_list:
+        source = hit.get("_source", {})
+        formatted.append({
+            "id": hit.get("_id", source.get("id", "")),
+            "url": source.get("url", ""),
+            "canonical_url": source.get("canonical_url", ""),
+            "domain": source.get("domain", ""),
+            "title": source.get("title", ""),
+            "content": source.get("content", ""),
+            "snippet": source.get("snippet", ""),
+            "headings": source.get("headings") or [],
+            "language": source.get("language", "en"),
+            "published_at": source.get("published_at"),
+            "indexed_at": source.get("indexed_at"),
+            "document_type": source.get("document_type", "webpage"),
+            "pagerank": float(source.get("pagerank") or 0.0),
+            "_score": float(hit.get("_score") or 0.0),
+            "_raw_bm25": hit.get("_raw_bm25"),
+            "_semantic_score": float(hit.get("_semantic_score") or 0.0),
+            "highlight": hit.get("highlight", {}),
+        })
+    return formatted
+
+
 class SearchService:
     def __init__(
         self,
         repo: Optional[OpenSearchRepository] = None,
         settings: Optional[Settings] = None,
         ranking_config: Optional[RankingConfig] = None,
+        vector_store: Optional[VectorStore] = None,
     ):
         self.settings = settings or get_settings()
         self.repo = repo or get_opensearch_repo()
         self.ranking_config = ranking_config or DEFAULT_RANKING_CONFIG
+        self.vector_store = vector_store
 
         self.query_processor = QueryProcessor()
         self.synonym_expander = SynonymExpander()
@@ -129,6 +218,17 @@ class SearchService:
         self.deduplicator = NearDuplicateSuppressor()
         self.db_mgr = get_db_manager()
         self.cache = _global_query_cache
+
+    def _get_vector_store(self) -> Optional[VectorStore]:
+        if self.vector_store is not None:
+            return self.vector_store
+        if not self.settings.SEMANTIC_SEARCH_ENABLED:
+            return None
+        try:
+            return get_vector_store()
+        except Exception as exc:
+            logger.debug("Vector store unavailable (falling back to keyword): %s", exc)
+            return None
 
     def _get_authority_lookup(self, urls: List[str]) -> Dict[str, float]:
         """Fetch precomputed PageRank authority scores for candidate URLs."""
@@ -143,6 +243,12 @@ class SearchService:
             logger.debug("Authority lookup failed: %s", e)
             return {}
 
+    def _log_analytics_safe(self, query: str, mode: str, count: int, took_ms: float) -> None:
+        try:
+            get_search_analytics_service().log_query(query, mode, count, took_ms, had_error=False)
+        except Exception:
+            pass
+
     def search(
         self,
         query: str,
@@ -151,13 +257,21 @@ class SearchService:
         language: Optional[str] = None,
         domain: Optional[str] = None,
         explain: bool = False,
+        mode: Optional[str] = None,
+        content_type: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        exact_phrase: Optional[str] = None,
+        safe_search: bool = True,
     ) -> SearchResponse:
         start_time = time.perf_counter()
 
-        # Enforce bounds
         page = max(1, page)
         size = min(max(1, size), self.settings.MAX_PAGE_SIZE)
         clean_q = query.strip()
+        requested_mode = (mode or self.settings.SEARCH_DEFAULT_MODE or "keyword").lower()
+        if requested_mode not in ("keyword", "semantic", "hybrid"):
+            requested_mode = "keyword"
 
         if not clean_q:
             return SearchResponse(
@@ -171,130 +285,191 @@ class SearchService:
                 is_early_index=True,
                 message="Empty query provided",
                 ranking_version=self.ranking_config.version,
+                mode=requested_mode,
             )
 
-        # High-Speed Query Cache Check (<0.2ms response for popular queries)
-        cache_key = f"{clean_q.lower()}:{page}:{size}:{language or ''}:{domain or ''}:{explain}"
+        # Cache key includes all filter and mode parameters
+        cache_key = (
+            f"{clean_q.lower()}:{page}:{size}:{language or ''}:{domain or ''}:"
+            f"{explain}:{requested_mode}:{content_type or ''}:{date_from or ''}:"
+            f"{date_to or ''}:{exact_phrase or ''}:{int(safe_search)}"
+        )
         cached = self.cache.get(cache_key)
         if cached is not None:
-            return cached.model_copy(update={"took_ms": round((time.perf_counter() - start_time) * 1000, 2)})
+            took_ms = round((time.perf_counter() - start_time) * 1000, 2)
+            self._log_analytics_safe(clean_q, requested_mode, cached.total, took_ms)
+            return cached.model_copy(update={"took_ms": took_ms})
 
-        # 1. Query Understanding Layer
+        # 1. Query Understanding Layer (preserves raw_query for display & fallback)
         processed_query: ProcessedQuery = self.query_processor.process(clean_q)
-
-        # Honor inline site:/domain: and lang: operators when API params aren't explicitly set
         effective_domain = domain or processed_query.domain_filter
         effective_lang = language or processed_query.language_filter
         retrieval_query = processed_query.normalized_query or clean_q
 
-        # Controlled synonym expansion (only when enabled and not strictly quoted)
+        all_phrases = list(processed_query.quoted_phrases)
+        if exact_phrase and exact_phrase not in all_phrases:
+            all_phrases.append(exact_phrase)
+
+        applied_filters: Dict[str, Any] = {}
+        if effective_domain:
+            applied_filters["domain"] = effective_domain
+        if effective_lang:
+            applied_filters["lang"] = effective_lang
+        if content_type:
+            applied_filters["content_type"] = content_type
+        if date_from:
+            applied_filters["date_from"] = date_from
+        if date_to:
+            applied_filters["date_to"] = date_to
+        if all_phrases:
+            applied_filters["exact_phrases"] = all_phrases
+        if processed_query.excluded_terms:
+            applied_filters["excluded_terms"] = processed_query.excluded_terms
+        if not safe_search:
+            applied_filters["safe_search"] = False
+
+        # Controlled synonym + singular/plural expansion (only when unquoted)
         synonym_map: Dict[str, List[str]] = {}
-        if self.ranking_config.enable_synonyms and not processed_query.quoted_phrases:
+        if self.ranking_config.enable_synonyms and not all_phrases:
             expanded_all: List[str] = []
             for tok in (processed_query.content_tokens or processed_query.tokens):
-                syns = self.synonym_expander.get_synonyms(tok)
-                if syns:
-                    synonym_map[tok] = syns[:2]
-                    expanded_all.extend(syns[:2])
+                syns = list(self.synonym_expander.get_synonyms(tok))
+                variants = processed_query.term_variants.get(tok, [])
+                merged = list(dict.fromkeys(syns + variants))[:3]
+                if merged:
+                    synonym_map[tok] = merged
+                    expanded_all.extend(merged)
             processed_query.expanded_synonyms = list(dict.fromkeys(expanded_all))
 
-        # 2. Stage 1: Candidate Generation via OpenSearch / SQLite FTS5
-        # Scale candidate pool to support deeper pagination cleanly
         candidate_pool_limit = min(500, max(size * page + size, self.ranking_config.candidate_pool_size))
-        es_query = build_bm25_search_query(
-            query_str=retrieval_query,
-            page=1,
-            size=candidate_pool_limit,
-            language_filter=effective_lang,
-            domain_filter=effective_domain,
-        )
 
-        response_data = self.repo.search_documents(
-            es_query,
-            quoted_phrases=processed_query.quoted_phrases or None,
-            synonym_map=synonym_map or None,
-        )
-        hits_meta = response_data.get("hits", {})
-        total_hits = hits_meta.get("total", {})
-        total_raw = total_hits.get("value", 0) if isinstance(total_hits, dict) else int(total_hits or 0)
-        raw_hits = hits_meta.get("hits", [])
-
-        if not raw_hits:
-            if self.settings.ON_DEMAND_CRAWL_ENABLED:
-                if self.settings.SYNC_ON_DEMAND_CRAWL:
-                    try:
-                        from app.services.on_demand_indexer import get_on_demand_indexer
-                        new_pages = get_on_demand_indexer().crawl_and_index_query(clean_q)
-                        if new_pages:
-                            response_data = self.repo.search_documents(
-                                es_query,
-                                quoted_phrases=processed_query.quoted_phrases or None,
-                                synonym_map=synonym_map or None,
-                            )
-                            hits_meta = response_data.get("hits", {})
-                            total_hits = hits_meta.get("total", {})
-                            total_raw = total_hits.get("value", 0) if isinstance(total_hits, dict) else int(total_hits or 0)
-                            raw_hits = hits_meta.get("hits", [])
-                    except Exception as e:
-                        logger.debug("On-demand crawl error: %s", e)
-                else:
-                    _dispatch_background_crawl(retrieval_query)
-
-        if not raw_hits:
-            took_ms = round((time.perf_counter() - start_time) * 1000, 2)
-            return SearchResponse(
-                query=clean_q,
-                total=0,
-                page=page,
-                size=size,
-                total_pages=0,
-                took_ms=took_ms,
-                results=[],
-                is_early_index=True,
-                query_intent=processed_query.intent,
-                spelling_suggestion=processed_query.spelling_suggestion,
-                ranking_version=self.ranking_config.version,
-                message=(
-                    "No indexed matches yet; fetching fresh web pages in the background."
-                    if self.settings.ON_DEMAND_CRAWL_ENABLED and not self.settings.SYNC_ON_DEMAND_CRAWL
-                    else None
-                ),
+        # 2a. Keyword candidate generation (always run for keyword & hybrid modes)
+        keyword_candidates: List[Dict[str, Any]] = []
+        if requested_mode in ("keyword", "hybrid"):
+            es_query = build_bm25_search_query(
+                query_str=retrieval_query,
+                page=1,
+                size=candidate_pool_limit,
+                language_filter=effective_lang,
+                domain_filter=effective_domain,
             )
+            response_data = self.repo.search_documents(
+                es_query,
+                quoted_phrases=all_phrases or None,
+                synonym_map=synonym_map or None,
+            )
+            raw_hits = response_data.get("hits", {}).get("hits", [])
+            keyword_candidates = _format_hits(raw_hits)
 
-        def _format_hits(hit_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-            formatted = []
-            for hit in hit_list:
-                source = hit.get("_source", {})
-                formatted.append({
-                    "id": hit.get("_id", source.get("id", "")),
-                    "url": source.get("url", ""),
-                    "canonical_url": source.get("canonical_url", ""),
-                    "domain": source.get("domain", ""),
-                    "title": source.get("title", ""),
-                    "content": source.get("content", ""),
-                    "snippet": source.get("snippet", ""),
-                    "language": source.get("language", "en"),
-                    "published_at": source.get("published_at"),
-                    "indexed_at": source.get("indexed_at"),
-                    "document_type": source.get("document_type", "webpage"),
-                    "pagerank": float(source.get("pagerank") or 0.0),
-                    "_score": float(hit.get("_score") or 0.0),
-                    "_raw_bm25": hit.get("_raw_bm25"),
-                    "highlight": hit.get("highlight", {}),
-                })
-            return formatted
+        # 2b. Semantic candidate generation (optional, graceful fallback to keyword)
+        semantic_pairs: List[tuple[str, float]] = []
+        semantic_model_label: Optional[str] = None
+        used_fallback = False
 
-        candidate_items = _format_hits(raw_hits)
+        if requested_mode in ("semantic", "hybrid"):
+            vstore = self._get_vector_store()
+            if vstore is None:
+                used_fallback = True
+            else:
+                try:
+                    semantic_pairs = vstore.search(retrieval_query, top_k=min(50, candidate_pool_limit))
+                    semantic_model_label = f"{vstore.embedder.model_name}:{vstore.embedder.model_version}"
+                    if not semantic_pairs:
+                        used_fallback = True
+                except Exception as exc:
+                    logger.warning("Semantic retrieval failed (falling back to keyword): %s", exc)
+                    used_fallback = True
 
-        # Strict Keyword Relevance Guard (word-boundary matching + synonym awareness)
-        from app.ranking.query_processor import STOP_WORDS
-        query_terms = [t for t in re.findall(r'[\w]+', retrieval_query.lower()) if len(t) >= 1]
+            # If user requested semantic-only and vector store is empty/unavailable, fall back cleanly to keyword
+            if requested_mode == "semantic" and not semantic_pairs:
+                used_fallback = True
+                es_query = build_bm25_search_query(
+                    query_str=retrieval_query,
+                    page=1,
+                    size=candidate_pool_limit,
+                    language_filter=effective_lang,
+                    domain_filter=effective_domain,
+                )
+                response_data = self.repo.search_documents(
+                    es_query,
+                    quoted_phrases=all_phrases or None,
+                    synonym_map=synonym_map or None,
+                )
+                keyword_candidates = _format_hits(response_data.get("hits", {}).get("hits", []))
+
+        # 2c. Merge candidates (RRF for hybrid, vector lookup for semantic, direct for keyword)
+        candidate_items: List[Dict[str, Any]] = []
+        if semantic_pairs and requested_mode in ("semantic", "hybrid"):
+            cand_by_id: Dict[str, Dict[str, Any]] = {c["id"]: c for c in keyword_candidates if c.get("id")}
+            # Fetch full metadata for semantic hits not already in keyword pool
+            for did, sim in semantic_pairs:
+                if did in cand_by_id:
+                    cand_by_id[did]["_semantic_score"] = float(sim)
+                else:
+                    doc = self.repo.get_document(did)
+                    if doc:
+                        cand_by_id[did] = {
+                            "id": doc.get("id", did),
+                            "url": doc.get("url", ""),
+                            "canonical_url": doc.get("canonical_url", doc.get("url", "")),
+                            "domain": doc.get("domain", ""),
+                            "title": doc.get("title", ""),
+                            "content": doc.get("content", ""),
+                            "snippet": doc.get("snippet", ""),
+                            "headings": doc.get("headings") or [],
+                            "language": doc.get("language", "en"),
+                            "published_at": doc.get("published_at"),
+                            "indexed_at": doc.get("indexed_at"),
+                            "document_type": doc.get("document_type", "webpage"),
+                            "pagerank": float(doc.get("pagerank") or 0.0),
+                            "_score": float(sim),
+                            "_raw_bm25": 0.0,
+                            "_semantic_score": float(sim),
+                            "highlight": {},
+                        }
+
+            if requested_mode == "semantic":
+                candidate_items = [cand_by_id[did] for did, _ in semantic_pairs if did in cand_by_id]
+            else:
+                rrf = reciprocal_rank_fusion(
+                    keyword_ranked=keyword_candidates,
+                    semantic_ranked=semantic_pairs,
+                    k=self.settings.HYBRID_RRF_K,
+                    keyword_weight=self.settings.HYBRID_KEYWORD_WEIGHT,
+                    semantic_weight=self.settings.HYBRID_SEMANTIC_WEIGHT,
+                )
+                for did, meta in sorted(rrf.items(), key=lambda kv: kv[1]["rrf_score"], reverse=True):
+                    if did in cand_by_id:
+                        cand = cand_by_id[did]
+                        cand["_semantic_score"] = max(cand.get("_semantic_score", 0.0), meta["semantic_similarity"])
+                        cand["_rrf_score"] = meta["rrf_score"]
+                        candidate_items.append(cand)
+        else:
+            candidate_items = keyword_candidates
+
+        # Apply unified filters (domain, lang, content_type, date range, exact_phrase, NOT exclusions, safe_search)
+        candidate_items = [
+            c for c in candidate_items
+            if _matches_filters(
+                c,
+                domain=effective_domain,
+                language=effective_lang,
+                content_type=content_type,
+                date_from=date_from,
+                date_to=date_to,
+                exact_phrases=all_phrases or None,
+                excluded_terms=processed_query.excluded_terms or None,
+                safe_search=safe_search,
+            )
+        ]
+
+        # Strict keyword relevance guard for keyword-driven results (allows strong semantic hits in semantic/hybrid)
+        query_terms = [t for t in re.findall(r"[\w]+", retrieval_query.lower()) if len(t) >= 1]
         substantive_kws = [w for w in query_terms if w not in STOP_WORDS and len(w) >= 2] or query_terms
         primary_kws = [w for w in substantive_kws if not w.isdigit()] or substantive_kws
 
         def _kw_matches(kw: str, word_set: set, text: str) -> bool:
-            candidates_to_check = [kw] + synonym_map.get(kw, [])
-            for term in candidates_to_check:
+            for term in [kw] + synonym_map.get(kw, []):
                 tl = term.lower()
                 if tl in word_set:
                     return True
@@ -303,12 +478,12 @@ class SearchService:
             return False
 
         def is_doc_relevant(cand: Dict[str, Any]) -> bool:
+            if requested_mode == "semantic" and float(cand.get("_semantic_score") or 0.0) > 0.0:
+                return True
+            if requested_mode == "hybrid" and float(cand.get("_semantic_score") or 0.0) >= 0.25:
+                return True
             doc_text = f"{cand.get('title', '')} {cand.get('snippet', '')} {cand.get('content', '')}".lower()
-            word_set = set(re.findall(r'[\w]+', doc_text))
-            # Enforce exact quoted phrases when requested
-            for qp in processed_query.quoted_phrases:
-                if qp.lower() not in doc_text:
-                    return False
+            word_set = set(re.findall(r"[\w]+", doc_text))
             if not primary_kws:
                 return True
             if not any(_kw_matches(kw, word_set, doc_text) for kw in primary_kws):
@@ -319,28 +494,48 @@ class SearchService:
 
         relevant_candidates = [c for c in candidate_items if is_doc_relevant(c)]
 
-        # If fewer than 3 relevant results exist, queue background crawl (or sync only if configured)
+        # Background on-demand crawl when index lacks enough matches (never blocks user HTTP request)
         if len(relevant_candidates) < 3 and len(retrieval_query) >= 2 and self.settings.ON_DEMAND_CRAWL_ENABLED:
             if self.settings.SYNC_ON_DEMAND_CRAWL:
                 try:
                     from app.services.on_demand_indexer import get_on_demand_indexer
                     crawled_docs = get_on_demand_indexer().crawl_and_index_query(clean_q)
-                    if crawled_docs:
-                        response_data = self.repo.search_documents(
+                    if crawled_docs and requested_mode != "semantic":
+                        es_query = build_bm25_search_query(
+                            query_str=retrieval_query,
+                            page=1,
+                            size=candidate_pool_limit,
+                            language_filter=effective_lang,
+                            domain_filter=effective_domain,
+                        )
+                        fresh_resp = self.repo.search_documents(
                             es_query,
-                            quoted_phrases=processed_query.quoted_phrases or None,
+                            quoted_phrases=all_phrases or None,
                             synonym_map=synonym_map or None,
                         )
-                        fresh_hits = response_data.get("hits", {}).get("hits", [])
-                        relevant_candidates = [c for c in _format_hits(fresh_hits) if is_doc_relevant(c)]
+                        fresh_hits = _format_hits(fresh_resp.get("hits", {}).get("hits", []))
+                        relevant_candidates = [
+                            c for c in fresh_hits
+                            if _matches_filters(
+                                c,
+                                domain=effective_domain,
+                                language=effective_lang,
+                                content_type=content_type,
+                                date_from=date_from,
+                                date_to=date_to,
+                                exact_phrases=all_phrases or None,
+                                excluded_terms=processed_query.excluded_terms or None,
+                                safe_search=safe_search,
+                            ) and is_doc_relevant(c)
+                        ]
                 except Exception as e:
                     logger.debug("On-demand crawl-and-retry notice: %s", e)
             else:
                 _dispatch_background_crawl(retrieval_query)
 
-        candidate_items = relevant_candidates
-        if not candidate_items:
+        if not relevant_candidates:
             took_ms = round((time.perf_counter() - start_time) * 1000, 2)
+            self._log_analytics_safe(clean_q, requested_mode, 0, took_ms)
             return SearchResponse(
                 query=clean_q,
                 total=0,
@@ -353,19 +548,39 @@ class SearchService:
                 query_intent=processed_query.intent,
                 spelling_suggestion=processed_query.spelling_suggestion,
                 ranking_version=self.ranking_config.version,
+                mode=requested_mode,
+                used_fallback=used_fallback,
+                applied_filters=applied_filters,
+                detected_language=processed_query.detected_language,
+                semantic_model=semantic_model_label if not used_fallback else None,
+                message=(
+                    "No indexed matches yet; fetching fresh web pages in the background."
+                    if self.settings.ON_DEMAND_CRAWL_ENABLED and not self.settings.SYNC_ON_DEMAND_CRAWL
+                    else None
+                ),
             )
 
-        # 3. Candidate Deduplication / Near-Duplicate Suppression
-        if self.ranking_config.enable_near_dedup:
-            unique_candidates, _ = self.deduplicator.filter_candidates(candidate_items)
-        else:
-            unique_candidates = candidate_items
+        # 3. Near-Duplicate Suppression & Canonical URL Dedup
+        seen_canon: set[str] = set()
+        deduped_exact: List[Dict[str, Any]] = []
+        for cand in relevant_candidates:
+            canon = (cand.get("canonical_url") or cand.get("url") or cand.get("id") or "").lower()
+            if canon and canon in seen_canon:
+                continue
+            if canon:
+                seen_canon.add(canon)
+            deduped_exact.append(cand)
 
-        # 4. Stage 2: Feature Extraction & Reranking
+        if self.ranking_config.enable_near_dedup:
+            unique_candidates, _ = self.deduplicator.filter_candidates(deduped_exact)
+        else:
+            unique_candidates = deduped_exact
+
+        # 4. Stage 2: Feature Extraction & Transparent Reranking
         candidate_urls = [c["url"] for c in unique_candidates if c.get("url")]
         authority_lookup = self._get_authority_lookup(candidate_urls)
 
-        reranked_items = []
+        reranked_items: List[SearchResultItem] = []
         for candidate in unique_candidates:
             features = self.feature_extractor.extract(
                 candidate=candidate,
@@ -373,6 +588,9 @@ class SearchService:
                 authority_lookup=authority_lookup,
             )
             final_score, explanations = self.scorer.score_candidate(features)
+            if candidate.get("_rrf_score"):
+                final_score = round(final_score + (candidate["_rrf_score"] * 2.0), 4)
+                explanations.append("Hybrid RRF fusion boost")
 
             highlight = candidate.get("highlight", {})
             snippet_highlights = highlight.get("content") or highlight.get("snippet") or []
@@ -381,7 +599,6 @@ class SearchService:
             item_title = title_highlights[0] if title_highlights else candidate.get("title", "")
             item_snippet = snippet_highlights[0] if snippet_highlights else candidate.get("snippet", "")
 
-            # Parse datetime
             pub_date = None
             if candidate.get("published_at"):
                 try:
@@ -389,35 +606,43 @@ class SearchService:
                 except Exception:
                     pass
 
-            item = SearchResultItem(
-                id=candidate["id"],
-                url=candidate["url"],
-                canonical_url=candidate.get("canonical_url", candidate["url"]),
-                domain=candidate.get("domain", ""),
-                title=item_title,
-                snippet=item_snippet,
-                language=candidate.get("language", "en"),
-                published_at=pub_date,
-                score=round(final_score, 4),
-                document_type=candidate.get("document_type", "webpage"),
-                highlights=snippet_highlights,
-                explanation=explanations if explain else [],
-                features=features.to_dict() if explain else None,
+            reranked_items.append(
+                SearchResultItem(
+                    id=candidate["id"],
+                    url=candidate["url"],
+                    canonical_url=candidate.get("canonical_url", candidate["url"]),
+                    domain=candidate.get("domain", ""),
+                    title=item_title,
+                    snippet=item_snippet,
+                    language=candidate.get("language", "en"),
+                    published_at=pub_date,
+                    score=round(final_score, 4),
+                    document_type=candidate.get("document_type", "webpage"),
+                    highlights=snippet_highlights,
+                    explanation=explanations if explain else [],
+                    features=features.to_dict() if explain else None,
+                )
             )
-            reranked_items.append(item)
 
-        # 5. Deterministic sorting: [-score, id] + soft domain diversity
-        reranked_items.sort(
-            key=lambda it: (it.score, it.id),
-            reverse=True,
-        )
+        # 5. Deterministic sorting + soft domain diversity
+        reranked_items.sort(key=lambda it: (it.score, it.id), reverse=True)
         if not effective_domain:
             reranked_items = _apply_domain_diversity(
                 reranked_items,
                 max_per_domain=self.settings.SEARCH_MAX_RESULTS_PER_DOMAIN,
             )
 
-        # 6. Pagination of reranked candidates
+        # 6. Related searches (fast co-occurrence + popular queries)
+        popular = []
+        try:
+            popular = get_search_analytics_service().get_popular_queries(limit=8)
+        except Exception:
+            pass
+        related = generate_related_searches(
+            clean_q, [it.title for it in reranked_items[:10]], popular_queries=popular, limit=5
+        )
+
+        # 7. Pagination
         total_unique = len(reranked_items)
         start_idx = (page - 1) * size
         end_idx = start_idx + size
@@ -438,18 +663,34 @@ class SearchService:
             query_intent=processed_query.intent,
             spelling_suggestion=processed_query.spelling_suggestion,
             ranking_version=self.ranking_config.version,
-            message="Results retrieved and ranked by Phase 3 intelligence pipeline",
+            mode=requested_mode,
+            used_fallback=used_fallback,
+            related_searches=related,
+            applied_filters=applied_filters,
+            detected_language=processed_query.detected_language,
+            semantic_model=semantic_model_label if not used_fallback else None,
+            message=(
+                "Results retrieved using keyword fallback (vector embeddings unavailable)."
+                if used_fallback and requested_mode in ("semantic", "hybrid")
+                else "Results retrieved and ranked by Phase 6 intelligence pipeline"
+            ),
         )
         self.cache.set(cache_key, resp)
+        self._log_analytics_safe(clean_q, requested_mode, total_unique, took_ms)
         return resp
 
     def suggestions(self, query: str, size: int = 5) -> SuggestionsResponse:
         clean_q = query.strip()
         if not clean_q:
-            return SuggestionsResponse(query="", suggestions=[])
+            return SuggestionsResponse(query="", suggestions=[], popular=[])
 
         suggs = self.repo.get_suggestions(clean_q, size=size)
-        return SuggestionsResponse(query=clean_q, suggestions=suggs)
+        popular: List[str] = []
+        try:
+            popular = get_search_analytics_service().get_popular_queries(prefix=clean_q, limit=min(5, size))
+        except Exception:
+            pass
+        return SuggestionsResponse(query=clean_q, suggestions=suggs, popular=popular)
 
     def stats(self) -> SearchStatsResponse:
         st = self.repo.get_stats()
@@ -475,4 +716,3 @@ class SearchService:
     ) -> Dict[str, Any]:
         """Retrieve paginated live crawled web pages."""
         return self.repo.get_crawled_pages(page=page, size=size, domain=domain, query=query)
-

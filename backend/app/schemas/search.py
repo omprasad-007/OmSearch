@@ -48,11 +48,23 @@ class SearchResponse(BaseModel):
     query_intent: Optional[str] = None
     spelling_suggestion: Optional[str] = None
     ranking_version: Optional[str] = None
+    mode: Optional[str] = None
+    used_fallback: bool = False
+    related_searches: List[str] = Field(default_factory=list)
+    applied_filters: Dict[str, Any] = Field(default_factory=dict)
+    detected_language: Optional[str] = None
+    semantic_model: Optional[str] = None
 
 
 class SuggestionsResponse(BaseModel):
     query: str
     suggestions: List[str]
+    popular: List[str] = Field(default_factory=list)
+
+
+class RelatedSearchesResponse(BaseModel):
+    query: str
+    related_searches: List[str]
 
 
 class ServiceHealth(BaseModel):

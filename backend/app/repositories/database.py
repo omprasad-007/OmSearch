@@ -432,6 +432,44 @@ class IndexPartition(Base):
     rolled_over_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class DocumentEmbedding(Base):
+    """
+    Phase 6 incremental document embedding store (fallback/local vector backend
+    when OpenSearch k-NN is not enabled or unreachable).
+    Tracks model_name and model_version so upgrades re-embed cleanly.
+    """
+    __tablename__ = "document_embeddings"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    doc_id = Column(String(64), unique=True, nullable=False, index=True)
+    model_name = Column(String(128), nullable=False, index=True)
+    model_version = Column(String(32), nullable=False, default="v1")
+    dimensions = Column(Integer, nullable=False, default=384)
+    vector_json = Column(Text, nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+class SearchQueryLog(Base):
+    """
+    Phase 6 privacy-minimal search analytics log.
+    Intentionally stores NO IP addresses, cookies, user-agents, or personal identifiers.
+    """
+    __tablename__ = "search_query_logs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    query_normalized = Column(String(255), nullable=False, index=True)
+    mode = Column(String(32), nullable=False, default="hybrid")
+    result_count = Column(Integer, nullable=False, default=0)
+    took_ms = Column(Float, nullable=False, default=0.0)
+    is_zero_result = Column(Integer, nullable=False, default=0, index=True)
+    had_error = Column(Integer, nullable=False, default=0, index=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
 class DatabaseManager:
     def __init__(self):
         self.settings = get_settings()

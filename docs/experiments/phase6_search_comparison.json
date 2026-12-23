@@ -1,0 +1,1739 @@
+{
+  "corpus_size": 22,
+  "query_count": 24,
+  "embedder": "om-hashed-ngram-384",
+  "results": {
+    "baseline_keyword": {
+      "dataset_version": "6.0.0",
+      "config_name": "baseline_keyword",
+      "timestamp": "2026-12-23T13:41:52.708407+00:00",
+      "total_queries": 24,
+      "zero_result_queries": 0,
+      "zero_result_rate": 0.0,
+      "macro_aggregates": {
+        "mrr": 1.0,
+        "map": 0.8125,
+        "p@5": 0.9792,
+        "r@5": 0.8125,
+        "ndcg@5": 0.9581,
+        "p@10": 0.9792,
+        "r@10": 0.8125,
+        "ndcg@10": 0.9581
+      },
+      "latency": {
+        "total_ms": 114.42,
+        "median_ms": 3.46,
+        "p95_ms": 17.38
+      },
+      "queries": [
+        {
+          "query_id": "p6_01_exact",
+          "query": "python asyncio coroutines",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 17.38,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_02_syn_postgres",
+          "query": "postgres mvcc transactions",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 4.82,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_03_syn_py",
+          "query": "py web framework api",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.87,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_04_syn_auth",
+          "query": "oauth auth tokens",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.46,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_05_syn_db",
+          "query": "serverless embedded db",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 2.86,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_06_typo_pg",
+          "query": "postgrsql concurrency",
+          "intent": "technical",
+          "retrieved_count": 2,
+          "latency_ms": 2.91,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.5,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.5,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_07_typo_k8s",
+          "query": "kubernets autoscaling",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.02,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_08_plural",
+          "query": "web crawlers frontiers",
+          "intent": "informational",
+          "retrieved_count": 1,
+          "latency_ms": 4.78,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_09_morph_crawling",
+          "query": "crawling politeness robots",
+          "intent": "informational",
+          "retrieved_count": 1,
+          "latency_ms": 3.18,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_10_phrase",
+          "query": "\"Okapi BM25\" ranking",
+          "intent": "informational",
+          "retrieved_count": 1,
+          "latency_ms": 2.58,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.7871546029909718,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.7871546029909718
+          }
+        },
+        {
+          "query_id": "p6_11_stopwords",
+          "query": "what is pagerank algorithm",
+          "intent": "informational",
+          "retrieved_count": 1,
+          "latency_ms": 2.49,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_12_not_op",
+          "query": "postgresql NOT mvcc",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 2.46,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_13_hybrid_rrf",
+          "query": "reciprocal rank fusion hybrid",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.21,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.7871546029909718,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.7871546029909718
+          }
+        },
+        {
+          "query_id": "p6_14_knn",
+          "query": "opensearch vector embeddings hnsw",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.82,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_15_shards",
+          "query": "opensearch shards replicas bulk",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.19,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_16_http_429",
+          "query": "http status 429 rate limiting",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 18.5,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_17_rust",
+          "query": "rust ownership memory safety",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 4.34,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_18_go_word_boundary",
+          "query": "go goroutines channels",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 4.21,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_19_react",
+          "query": "react components state hooks",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.94,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_20_docker",
+          "query": "docker container images",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 2.8,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_21_js",
+          "query": "javascript promises async modules",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.3,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_22_fts5",
+          "query": "sqlite fts5 bm25 snippet",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 2.96,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_23_deploy",
+          "query": "fastapi production uvicorn workers",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 5.15,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_24_url_heading",
+          "query": "textsearch gin indexes",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 4.26,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        }
+      ]
+    },
+    "improved_keyword": {
+      "dataset_version": "6.0.0",
+      "config_name": "improved_keyword",
+      "timestamp": "2026-12-23T13:41:52.790292+00:00",
+      "total_queries": 24,
+      "zero_result_queries": 0,
+      "zero_result_rate": 0.0,
+      "macro_aggregates": {
+        "mrr": 1.0,
+        "map": 0.8125,
+        "p@5": 0.9792,
+        "r@5": 0.8125,
+        "ndcg@5": 0.9581,
+        "p@10": 0.9792,
+        "r@10": 0.8125,
+        "ndcg@10": 0.9581
+      },
+      "latency": {
+        "total_ms": 80.93,
+        "median_ms": 3.09,
+        "p95_ms": 4.81
+      },
+      "queries": [
+        {
+          "query_id": "p6_01_exact",
+          "query": "python asyncio coroutines",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 2.87,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_02_syn_postgres",
+          "query": "postgres mvcc transactions",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 2.56,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_03_syn_py",
+          "query": "py web framework api",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 2.36,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_04_syn_auth",
+          "query": "oauth auth tokens",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.43,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_05_syn_db",
+          "query": "serverless embedded db",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.22,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_06_typo_pg",
+          "query": "postgrsql concurrency",
+          "intent": "technical",
+          "retrieved_count": 2,
+          "latency_ms": 2.62,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.5,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.5,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_07_typo_k8s",
+          "query": "kubernets autoscaling",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 2.58,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_08_plural",
+          "query": "web crawlers frontiers",
+          "intent": "informational",
+          "retrieved_count": 1,
+          "latency_ms": 2.64,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_09_morph_crawling",
+          "query": "crawling politeness robots",
+          "intent": "informational",
+          "retrieved_count": 1,
+          "latency_ms": 3.0,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_10_phrase",
+          "query": "\"Okapi BM25\" ranking",
+          "intent": "informational",
+          "retrieved_count": 1,
+          "latency_ms": 3.36,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.7871546029909718,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.7871546029909718
+          }
+        },
+        {
+          "query_id": "p6_11_stopwords",
+          "query": "what is pagerank algorithm",
+          "intent": "informational",
+          "retrieved_count": 1,
+          "latency_ms": 2.98,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_12_not_op",
+          "query": "postgresql NOT mvcc",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.82,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_13_hybrid_rrf",
+          "query": "reciprocal rank fusion hybrid",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 4.81,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.7871546029909718,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.7871546029909718
+          }
+        },
+        {
+          "query_id": "p6_14_knn",
+          "query": "opensearch vector embeddings hnsw",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 5.32,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_15_shards",
+          "query": "opensearch shards replicas bulk",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.06,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_16_http_429",
+          "query": "http status 429 rate limiting",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 2.9,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_17_rust",
+          "query": "rust ownership memory safety",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.39,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_18_go_word_boundary",
+          "query": "go goroutines channels",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.56,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_19_react",
+          "query": "react components state hooks",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 4.7,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_20_docker",
+          "query": "docker container images",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.07,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_21_js",
+          "query": "javascript promises async modules",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.09,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_22_fts5",
+          "query": "sqlite fts5 bm25 snippet",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 2.86,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_23_deploy",
+          "query": "fastapi production uvicorn workers",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 4.4,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_24_url_heading",
+          "query": "textsearch gin indexes",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.53,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        }
+      ]
+    },
+    "semantic_only": {
+      "dataset_version": "6.0.0",
+      "config_name": "semantic_only",
+      "timestamp": "2026-12-23T13:41:52.897118+00:00",
+      "total_queries": 24,
+      "zero_result_queries": 0,
+      "zero_result_rate": 0.0,
+      "macro_aggregates": {
+        "mrr": 1.0,
+        "map": 0.9354,
+        "p@5": 0.2972,
+        "r@5": 0.9583,
+        "ndcg@5": 0.9853,
+        "p@10": 0.2346,
+        "r@10": 0.9583,
+        "ndcg@10": 0.9853
+      },
+      "latency": {
+        "total_ms": 107.44,
+        "median_ms": 4.3,
+        "p95_ms": 6.38
+      },
+      "queries": [
+        {
+          "query_id": "p6_01_exact",
+          "query": "python asyncio coroutines",
+          "intent": "technical",
+          "retrieved_count": 9,
+          "latency_ms": 4.12,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.75,
+            "p@5": 0.4,
+            "r@5": 1.0,
+            "ndcg@5": 0.9737576937588317,
+            "p@10": 0.2222222222222222,
+            "r@10": 1.0,
+            "ndcg@10": 0.9737576937588317
+          }
+        },
+        {
+          "query_id": "p6_02_syn_postgres",
+          "query": "postgres mvcc transactions",
+          "intent": "technical",
+          "retrieved_count": 9,
+          "latency_ms": 3.72,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.1111111111111111,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_03_syn_py",
+          "query": "py web framework api",
+          "intent": "technical",
+          "retrieved_count": 8,
+          "latency_ms": 3.82,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 0.2,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 0.125,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_04_syn_auth",
+          "query": "oauth auth tokens",
+          "intent": "technical",
+          "retrieved_count": 3,
+          "latency_ms": 6.65,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.3333333333333333,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.3333333333333333,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_05_syn_db",
+          "query": "serverless embedded db",
+          "intent": "technical",
+          "retrieved_count": 7,
+          "latency_ms": 4.3,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.7,
+            "p@5": 0.4,
+            "r@5": 1.0,
+            "ndcg@5": 0.9680147827042069,
+            "p@10": 0.2857142857142857,
+            "r@10": 1.0,
+            "ndcg@10": 0.9680147827042069
+          }
+        },
+        {
+          "query_id": "p6_06_typo_pg",
+          "query": "postgrsql concurrency",
+          "intent": "technical",
+          "retrieved_count": 7,
+          "latency_ms": 3.5,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.14285714285714285,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_07_typo_k8s",
+          "query": "kubernets autoscaling",
+          "intent": "technical",
+          "retrieved_count": 8,
+          "latency_ms": 4.77,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.125,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_08_plural",
+          "query": "web crawlers frontiers",
+          "intent": "informational",
+          "retrieved_count": 7,
+          "latency_ms": 4.68,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.14285714285714285,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_09_morph_crawling",
+          "query": "crawling politeness robots",
+          "intent": "informational",
+          "retrieved_count": 10,
+          "latency_ms": 4.22,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.1,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_10_phrase",
+          "query": "\"Okapi BM25\" ranking",
+          "intent": "informational",
+          "retrieved_count": 1,
+          "latency_ms": 3.31,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.7871546029909718,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.7871546029909718
+          }
+        },
+        {
+          "query_id": "p6_11_stopwords",
+          "query": "what is pagerank algorithm",
+          "intent": "informational",
+          "retrieved_count": 6,
+          "latency_ms": 6.05,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.16666666666666666,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_12_not_op",
+          "query": "postgresql NOT mvcc",
+          "intent": "technical",
+          "retrieved_count": 6,
+          "latency_ms": 3.37,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.16666666666666666,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_13_hybrid_rrf",
+          "query": "reciprocal rank fusion hybrid",
+          "intent": "technical",
+          "retrieved_count": 6,
+          "latency_ms": 4.36,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.4,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.3333333333333333,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_14_knn",
+          "query": "opensearch vector embeddings hnsw",
+          "intent": "technical",
+          "retrieved_count": 6,
+          "latency_ms": 4.68,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.4,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.3333333333333333,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_15_shards",
+          "query": "opensearch shards replicas bulk",
+          "intent": "technical",
+          "retrieved_count": 5,
+          "latency_ms": 3.98,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.2,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_16_http_429",
+          "query": "http status 429 rate limiting",
+          "intent": "technical",
+          "retrieved_count": 7,
+          "latency_ms": 3.81,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.14285714285714285,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_17_rust",
+          "query": "rust ownership memory safety",
+          "intent": "technical",
+          "retrieved_count": 7,
+          "latency_ms": 4.63,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.14285714285714285,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_18_go_word_boundary",
+          "query": "go goroutines channels",
+          "intent": "technical",
+          "retrieved_count": 5,
+          "latency_ms": 4.3,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.2,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_19_react",
+          "query": "react components state hooks",
+          "intent": "technical",
+          "retrieved_count": 7,
+          "latency_ms": 3.97,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.14285714285714285,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_20_docker",
+          "query": "docker container images",
+          "intent": "technical",
+          "retrieved_count": 5,
+          "latency_ms": 3.74,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.4,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.4,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_21_js",
+          "query": "javascript promises async modules",
+          "intent": "technical",
+          "retrieved_count": 7,
+          "latency_ms": 5.04,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.14285714285714285,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_22_fts5",
+          "query": "sqlite fts5 bm25 snippet",
+          "intent": "technical",
+          "retrieved_count": 7,
+          "latency_ms": 6.38,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.4,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.2857142857142857,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_23_deploy",
+          "query": "fastapi production uvicorn workers",
+          "intent": "technical",
+          "retrieved_count": 7,
+          "latency_ms": 4.6,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.4,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.2857142857142857,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_24_url_heading",
+          "query": "textsearch gin indexes",
+          "intent": "technical",
+          "retrieved_count": 10,
+          "latency_ms": 4.55,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.2,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.1,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        }
+      ]
+    },
+    "hybrid_rrf": {
+      "dataset_version": "6.0.0",
+      "config_name": "hybrid_rrf",
+      "timestamp": "2026-12-23T13:41:53.017348+00:00",
+      "total_queries": 24,
+      "zero_result_queries": 0,
+      "zero_result_rate": 0.0,
+      "macro_aggregates": {
+        "mrr": 1.0,
+        "map": 0.875,
+        "p@5": 0.9583,
+        "r@5": 0.875,
+        "ndcg@5": 0.9685,
+        "p@10": 0.9583,
+        "r@10": 0.875,
+        "ndcg@10": 0.9685
+      },
+      "latency": {
+        "total_ms": 119.94,
+        "median_ms": 4.9,
+        "p95_ms": 7.03
+      },
+      "queries": [
+        {
+          "query_id": "p6_01_exact",
+          "query": "python asyncio coroutines",
+          "intent": "technical",
+          "retrieved_count": 2,
+          "latency_ms": 4.9,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_02_syn_postgres",
+          "query": "postgres mvcc transactions",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 4.5,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_03_syn_py",
+          "query": "py web framework api",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 6.0,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_04_syn_auth",
+          "query": "oauth auth tokens",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.67,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_05_syn_db",
+          "query": "serverless embedded db",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 5.59,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_06_typo_pg",
+          "query": "postgrsql concurrency",
+          "intent": "technical",
+          "retrieved_count": 2,
+          "latency_ms": 3.79,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.5,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.5,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_07_typo_k8s",
+          "query": "kubernets autoscaling",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 3.83,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_08_plural",
+          "query": "web crawlers frontiers",
+          "intent": "informational",
+          "retrieved_count": 1,
+          "latency_ms": 4.35,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_09_morph_crawling",
+          "query": "crawling politeness robots",
+          "intent": "informational",
+          "retrieved_count": 1,
+          "latency_ms": 6.78,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_10_phrase",
+          "query": "\"Okapi BM25\" ranking",
+          "intent": "informational",
+          "retrieved_count": 1,
+          "latency_ms": 3.65,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.7871546029909718,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.7871546029909718
+          }
+        },
+        {
+          "query_id": "p6_11_stopwords",
+          "query": "what is pagerank algorithm",
+          "intent": "informational",
+          "retrieved_count": 1,
+          "latency_ms": 3.56,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_12_not_op",
+          "query": "postgresql NOT mvcc",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 4.93,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_13_hybrid_rrf",
+          "query": "reciprocal rank fusion hybrid",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 5.12,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.7871546029909718,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.7871546029909718
+          }
+        },
+        {
+          "query_id": "p6_14_knn",
+          "query": "opensearch vector embeddings hnsw",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 4.48,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_15_shards",
+          "query": "opensearch shards replicas bulk",
+          "intent": "technical",
+          "retrieved_count": 2,
+          "latency_ms": 5.34,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 0.5,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 0.5,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_16_http_429",
+          "query": "http status 429 rate limiting",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 7.96,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_17_rust",
+          "query": "rust ownership memory safety",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 5.05,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_18_go_word_boundary",
+          "query": "go goroutines channels",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 7.03,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_19_react",
+          "query": "react components state hooks",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 5.45,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_20_docker",
+          "query": "docker container images",
+          "intent": "technical",
+          "retrieved_count": 2,
+          "latency_ms": 3.9,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_21_js",
+          "query": "javascript promises async modules",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 6.45,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_22_fts5",
+          "query": "sqlite fts5 bm25 snippet",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 4.02,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 0.5,
+            "p@5": 1.0,
+            "r@5": 0.5,
+            "ndcg@5": 0.9173194127129571,
+            "p@10": 1.0,
+            "r@10": 0.5,
+            "ndcg@10": 0.9173194127129571
+          }
+        },
+        {
+          "query_id": "p6_23_deploy",
+          "query": "fastapi production uvicorn workers",
+          "intent": "technical",
+          "retrieved_count": 2,
+          "latency_ms": 4.65,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        },
+        {
+          "query_id": "p6_24_url_heading",
+          "query": "textsearch gin indexes",
+          "intent": "technical",
+          "retrieved_count": 1,
+          "latency_ms": 4.07,
+          "metrics": {
+            "mrr": 1.0,
+            "map": 1.0,
+            "p@5": 1.0,
+            "r@5": 1.0,
+            "ndcg@5": 1.0,
+            "p@10": 1.0,
+            "r@10": 1.0,
+            "ndcg@10": 1.0
+          }
+        }
+      ]
+    }
+  }
+}

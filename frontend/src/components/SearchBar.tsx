@@ -35,14 +35,20 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       return;
     }
 
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
-      const items = await fetchSuggestions(trimmed);
-      setSuggestions(items);
-      setShowSuggestions(items.length > 0);
-      setSelectedIndex(-1);
-    }, 180);
+      const items = await fetchSuggestions(trimmed, controller.signal);
+      if (!controller.signal.aborted) {
+        setSuggestions(items);
+        setShowSuggestions(items.length > 0);
+        setSelectedIndex(-1);
+      }
+    }, 200);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [query]);
 
   // Click outside listener

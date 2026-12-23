@@ -32,6 +32,22 @@ class Settings(BaseSettings):
     SYNC_ON_DEMAND_CRAWL: bool = False  # Keep search fast; crawl missing queries in background
     SEARCH_MAX_RESULTS_PER_DOMAIN: int = 3  # Soft domain diversity cap per window
 
+    # Phase 6 Advanced Search Intelligence (Semantic, Hybrid, Privacy & Limits)
+    SEMANTIC_SEARCH_ENABLED: bool = True
+    SEMANTIC_MODEL_PROVIDER: str = "hashed_ngram"  # hashed_ngram (zero-download baseline) | fastembed (optional ONNX)
+    SEMANTIC_MODEL_NAME: str = "om-hashed-ngram-384"
+    SEMANTIC_MODEL_VERSION: str = "v1"
+    SEMANTIC_EMBEDDING_DIM: int = 384
+    HYBRID_RRF_K: int = 60
+    HYBRID_KEYWORD_WEIGHT: float = 0.65
+    HYBRID_SEMANTIC_WEIGHT: float = 0.35
+    OPENSEARCH_KNN_ENABLED: bool = False
+    SEARCH_DEFAULT_MODE: str = "hybrid"  # keyword | semantic | hybrid (auto falls back to keyword)
+    SEARCH_RATE_LIMIT_PER_MINUTE: int = 120
+    SUGGESTIONS_RATE_LIMIT_PER_MINUTE: int = 240
+    SEARCH_ANALYTICS_ENABLED: bool = True
+    SEARCH_ANALYTICS_RETENTION_DAYS: int = 30
+
     # OpenSearch
     OPENSEARCH_HOST: str = "127.0.0.1"
     OPENSEARCH_PORT: int = 9200

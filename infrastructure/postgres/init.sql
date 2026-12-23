@@ -172,3 +172,32 @@ CREATE TABLE IF NOT EXISTS index_partitions (
 
 CREATE INDEX IF NOT EXISTS idx_partitions_alias ON index_partitions (alias_name);
 CREATE INDEX IF NOT EXISTS idx_partitions_status ON index_partitions (status);
+
+-- Phase 6 Semantic Embeddings & Privacy-Minimal Search Analytics
+
+CREATE TABLE IF NOT EXISTS document_embeddings (
+    id SERIAL PRIMARY KEY,
+    doc_id VARCHAR(64) UNIQUE NOT NULL,
+    model_name VARCHAR(128) NOT NULL,
+    model_version VARCHAR(32) NOT NULL DEFAULT 'v1',
+    dimensions INTEGER NOT NULL DEFAULT 384,
+    vector_json TEXT NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_doc_embeddings_model ON document_embeddings (model_name, model_version);
+
+CREATE TABLE IF NOT EXISTS search_query_logs (
+    id SERIAL PRIMARY KEY,
+    query_normalized VARCHAR(255) NOT NULL,
+    mode VARCHAR(32) NOT NULL DEFAULT 'hybrid',
+    result_count INTEGER NOT NULL DEFAULT 0,
+    took_ms DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    is_zero_result INTEGER NOT NULL DEFAULT 0,
+    had_error INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_query_logs_q ON search_query_logs (query_normalized);
+CREATE INDEX IF NOT EXISTS idx_query_logs_zero ON search_query_logs (is_zero_result);
+CREATE INDEX IF NOT EXISTS idx_query_logs_created ON search_query_logs (created_at);

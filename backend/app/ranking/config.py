@@ -7,7 +7,7 @@ class RankingConfig:
     """
     Versioned configuration controlling candidate retrieval and two-stage reranking.
     """
-    version: str = "3.0.0"
+    version: str = "6.0.0"
 
     # Stage 1: Retrieval bounds & field weights
     candidate_pool_size: int = 50
@@ -17,12 +17,15 @@ class RankingConfig:
     phrase_match_boost: float = 2.0
     exact_title_boost: float = 3.5
 
-    # Stage 2: Reranking signal weights
-    weight_bm25: float = 0.55
+    # Stage 2: Reranking signal weights (documented, configurable)
+    weight_bm25: float = 0.45
     weight_title_coverage: float = 0.15
-    weight_authority: float = 0.10
-    weight_freshness: float = 0.10
-    weight_quality: float = 0.10
+    weight_url_match: float = 0.05
+    weight_heading_match: float = 0.05
+    weight_authority: float = 0.08
+    weight_freshness: float = 0.07
+    weight_quality: float = 0.05
+    weight_semantic: float = 0.10
 
     # Feature toggles
     enable_phrase_boost: bool = True

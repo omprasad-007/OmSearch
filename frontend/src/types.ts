@@ -16,6 +16,18 @@ export interface SearchResultItem {
   features?: Record<string, number>;
 }
 
+export interface SearchFilters {
+  mode?: 'keyword' | 'semantic' | 'hybrid';
+  domain?: string;
+  contentType?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  exactPhrase?: string;
+  lang?: string;
+  safeSearch?: boolean;
+  explain?: boolean;
+}
+
 export interface SearchResponse {
   query: string;
   total: number;
@@ -29,11 +41,18 @@ export interface SearchResponse {
   query_intent?: string;
   spelling_suggestion?: string;
   ranking_version?: string;
+  mode?: string;
+  used_fallback?: boolean;
+  related_searches?: string[];
+  applied_filters?: Record<string, any>;
+  detected_language?: string;
+  semantic_model?: string;
 }
 
 export interface SuggestionsResponse {
   query: string;
   suggestions: string[];
+  popular?: string[];
 }
 
 export interface SearchStats {

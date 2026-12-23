@@ -4,7 +4,7 @@ import { IngestionDashboardModal } from './components/IngestionDashboardModal';
 import { CrawledPagesModal } from './components/CrawledPagesModal';
 import { fetchSearch, fetchSuggestions, fetchStats } from './api';
 import { getSafeHttpUrl, renderHighlightedText } from './utils/safeHighlight';
-import type { SearchResponse, SearchStats, SearchResultItem } from './types';
+import type { SearchResponse, SearchStats, SearchResultItem, SearchFilters } from './types';
 
 const EXAMPLE_QUERIES = [
   'Quantum mechanics',
@@ -19,6 +19,12 @@ export const App: React.FC = () => {
   const [page, setPage] = useState(1);
   const [activeScope, setActiveScope] = useState('all');
   const [resultScope, setResultScope] = useState('all');
+  const [searchMode, setSearchMode] = useState<'hybrid' | 'keyword' | 'semantic'>('hybrid');
+  const [domainFilter, setDomainFilter] = useState('');
+  const [contentTypeFilter, setContentTypeFilter] = useState('');
+  const [exactPhraseFilter, setExactPhraseFilter] = useState('');
+  const [dateFromFilter, setDateFromFilter] = useState('');
+  const [devExplain, setDevExplain] = useState(false);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<SearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -159,13 +165,26 @@ export const App: React.FC = () => {
     return () => document.removeEventListener('click', handleClickOutside);
   }, []);
 
-  const executeSearch = async (searchQuery: string, searchPage: number = 1) => {
+  const executeSearch = async (
+    searchQuery: string,
+    searchPage: number = 1,
+    overrideFilters?: Partial<SearchFilters>
+  ) => {
     const clean = searchQuery.trim();
     if (!clean) return;
 
     setLoading(true);
     setError(null);
     setShowSuggestions(false);
+
+    const effectiveFilters: SearchFilters = {
+      mode: overrideFilters?.mode ?? searchMode,
+      domain: overrideFilters?.domain !== undefined ? overrideFilters.domain : (domainFilter.trim() || undefined),
+      contentType: overrideFilters?.contentType !== undefined ? overrideFilters.contentType : (contentTypeFilter || undefined),
+      exactPhrase: overrideFilters?.exactPhrase !== undefined ? overrideFilters.exactPhrase : (exactPhraseFilter.trim() || undefined),
+      dateFrom: overrideFilters?.dateFrom !== undefined ? overrideFilters.dateFrom : (dateFromFilter || undefined),
+      explain: overrideFilters?.explain !== undefined ? overrideFilters.explain : devExplain,
+    };
 
     // Update browser URL and dynamic SEO metadata
     const url = new URL(window.location.href);
@@ -187,7 +206,7 @@ export const App: React.FC = () => {
     }
 
     try {
-      const resp = await fetchSearch(clean, searchPage, 10);
+      const resp = await fetchSearch(clean, searchPage, 10, effectiveFilters.domain, effectiveFilters);
       setData(resp);
       setPage(searchPage);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -715,6 +734,132 @@ export const App: React.FC = () => {
                     </button>
                   ))}
                 </div>
+                {/* Phase 6: Retrieval Mode, Filters & Developer Signals */}
+                <div className="flex flex-wrap items-center gap-2 mt-3 pt-2 border-t border-[#e4e2dd]/70 text-[12px]">
+                  <div className="inline-flex rounded-lg border border-[#e4e2dd] overflow-hidden bg-white">
+                    {(['hybrid', 'keyword', 'semantic'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => {
+                          setSearchMode(m);
+                          executeSearch(data.query, 1, { mode: m });
+                        }}
+                        className={`px-2.5 py-1 capitalize border-none cursor-pointer transition-colors ${
+                          searchMode === m
+                            ? 'bg-[#1b1c1a] text-white font-semibold'
+                            : 'bg-transparent text-[#57423b] hover:bg-[#f5f3f0]'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+
+                  <input
+                    type="text"
+                    value={domainFilter}
+                    onChange={(e) => setDomainFilter(e.target.value)}
+                    placeholder="Domain (e.g. docs.python.org)"
+                    className="px-2.5 py-1 rounded-lg border border-[#e4e2dd] bg-white text-[#1b1c1a] text-[12px] w-44 focus:outline-none focus:border-[#a03b14]"
+                  />
+
+                  <select
+                    value={contentTypeFilter}
+                    onChange={(e) => setContentTypeFilter(e.target.value)}
+                    className="px-2 py-1 rounded-lg border border-[#e4e2dd] bg-white text-[#1b1c1a] text-[12px] focus:outline-none focus:border-[#a03b14]"
+                    aria-label="Content type filter"
+                  >
+                    <option value="">All types</option>
+                    <option value="live_web_page">Live web</option>
+                    <option value="official_doc">Official docs</option>
+                    <option value="encyclopedia">Encyclopedia</option>
+                    <option value="webpage">Webpage</option>
+                  </select>
+
+                  <input
+                    type="text"
+                    value={exactPhraseFilter}
+                    onChange={(e) => setExactPhraseFilter(e.target.value)}
+                    placeholder="Exact phrase"
+                    className="px-2.5 py-1 rounded-lg border border-[#e4e2dd] bg-white text-[#1b1c1a] text-[12px] w-36 focus:outline-none focus:border-[#a03b14]"
+                  />
+
+                  <input
+                    type="date"
+                    value={dateFromFilter}
+                    onChange={(e) => setDateFromFilter(e.target.value)}
+                    className="px-2 py-1 rounded-lg border border-[#e4e2dd] bg-white text-[#1b1c1a] text-[12px] focus:outline-none focus:border-[#a03b14]"
+                    aria-label="From date"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => executeSearch(data.query, 1)}
+                    className="px-2.5 py-1 rounded-lg bg-[#a03b14] text-white font-medium border-none cursor-pointer hover:bg-[#842e0f]"
+                  >
+                    Apply
+                  </button>
+
+                  {(domainFilter || contentTypeFilter || exactPhraseFilter || dateFromFilter) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDomainFilter('');
+                        setContentTypeFilter('');
+                        setExactPhraseFilter('');
+                        setDateFromFilter('');
+                        executeSearch(data.query, 1, {
+                          domain: undefined,
+                          contentType: undefined,
+                          exactPhrase: undefined,
+                          dateFrom: undefined,
+                        });
+                      }}
+                      className="px-2 py-1 rounded-lg bg-[#efeeea] text-[#57423b] border-none cursor-pointer hover:text-[#1b1c1a]"
+                    >
+                      Clear filters
+                    </button>
+                  )}
+
+                  <label className="ml-auto inline-flex items-center gap-1.5 text-[#5e5f5b] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={devExplain}
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        setDevExplain(next);
+                        executeSearch(data.query, 1, { explain: next });
+                      }}
+                    />
+                    <span>Developer signals</span>
+                  </label>
+                </div>
+
+                {data.used_fallback && (
+                  <div className="mt-2 text-[11px] font-mono text-[#5e5f5b]">
+                    Mode fallback: showing keyword results (vector embeddings unavailable for this query).
+                  </div>
+                )}
+
+                {data.related_searches && data.related_searches.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2 text-[12px]">
+                    <span className="text-[#5e5f5b] mr-1">Related:</span>
+                    {data.related_searches.map((rel) => (
+                      <button
+                        key={rel}
+                        type="button"
+                        onClick={() => {
+                          setQuery(rel);
+                          executeSearch(rel, 1);
+                        }}
+                        className="px-2.5 py-0.5 rounded-full bg-[#f5f3f0] border border-[#e4e2dd] text-[#57423b] hover:border-[#a03b14] hover:text-[#a03b14] cursor-pointer"
+                      >
+                        {rel}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Did you mean spell-check suggestion */}

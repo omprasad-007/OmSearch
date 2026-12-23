@@ -14,6 +14,60 @@ STOP_WORDS: Set[str] = {
 }
 
 _OPERATOR_RE = re.compile(r"\b(site|domain|lang):([^\s\"']+)", re.IGNORECASE)
+_EXCLUDED_TERM_RE = re.compile(r"(?:^|\s)(?:-|\bNOT\s+)([a-zA-Z0-9_.\-]+)", re.IGNORECASE)
+
+_LANG_HINTS: Dict[str, Set[str]] = {
+    "es": {"el", "la", "los", "las", "de", "que", "para", "con", "una", "como"},
+    "fr": {"le", "la", "les", "des", "une", "pour", "avec", "dans", "sur", "est"},
+    "de": {"der", "die", "das", "und", "ist", "ein", "eine", "für", "mit", "nicht"},
+}
+
+
+def _simple_plural_variants(token: str) -> List[str]:
+    """Generate conservative singular/plural variations without distorting identifiers."""
+    t = token.lower()
+    if len(t) <= 3 or not t.isalpha():
+        return []
+    variants: List[str] = []
+    if t.endswith("ies") and len(t) > 4:
+        variants.append(t[:-3] + "y")
+    elif t.endswith("es") and len(t) > 4 and t[:-2].endswith(("s", "x", "z", "ch", "sh")):
+        variants.append(t[:-2])
+    elif t.endswith("s") and not t.endswith("ss") and len(t) > 3:
+        variants.append(t[:-1])
+    else:
+        if t.endswith("y") and t[-2] not in "aeiou":
+            variants.append(t[:-1] + "ies")
+        elif t.endswith(("s", "x", "z", "ch", "sh")):
+            variants.append(t + "es")
+        else:
+            variants.append(t + "s")
+    return [v for v in variants if v != t]
+
+
+def detect_query_language(text: str) -> str:
+    """Lightweight heuristic language detection (zero external deps)."""
+    if not text:
+        return "en"
+    for ch in text:
+        code = ord(ch)
+        if 0x0900 <= code <= 0x097F:
+            return "hi"
+        if 0x4E00 <= code <= 0x9FFF:
+            return "zh"
+        if 0x0400 <= code <= 0x04FF:
+            return "ru"
+        if 0x0600 <= code <= 0x06FF:
+            return "ar"
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    best_lang = "en"
+    best_hits = 0
+    for lang, hints in _LANG_HINTS.items():
+        hits = len(words.intersection(hints))
+        if hits >= 2 and hits > best_hits:
+            best_hits = hits
+            best_lang = lang
+    return best_lang
 
 
 @dataclass
@@ -30,6 +84,10 @@ class ProcessedQuery:
     content_tokens: List[str] = field(default_factory=list)
     domain_filter: Optional[str] = None
     language_filter: Optional[str] = None
+    excluded_terms: List[str] = field(default_factory=list)
+    boolean_operator: str = "AND"  # AND | OR
+    term_variants: Dict[str, List[str]] = field(default_factory=dict)
+    detected_language: str = "en"
 
 
 # Known technical keywords, file extensions, and language tokens
@@ -117,19 +175,54 @@ class QueryProcessor:
 
         text_without_ops = _OPERATOR_RE.sub(_extract_op, norm_text)
 
-        # 2. Extract quoted phrases: "search term"
+        # 1c. Extract quoted phrases and boolean NOT / -term exclusions IN-PLACE (preserving token order)
         quoted_phrases = [
             m.strip() for m in re.findall(r'"([^"]+)"', text_without_ops) if m.strip()
         ]
+        excluded_terms: List[str] = []
 
-        # 3. Normalized text (remove quotes but preserve inner terms)
-        clean_no_quotes = re.sub(r'["\']', " ", text_without_ops)
-        # Collapse multiple spaces
+        def _strip_exclusions_preserve_quotes(match: re.Match) -> str:
+            quoted_content = match.group(1)
+            if quoted_content is not None:
+                # Preserve quoted phrases intact in their original position
+                return f" {quoted_content} "
+            neg_term = match.group(2)
+            if neg_term:
+                low = neg_term.strip().lower()
+                if low and low not in excluded_terms:
+                    excluded_terms.append(low)
+                return " "
+            return match.group(0)
+
+        combined_clean = re.sub(
+            r'"([^"]*)"|(?:^|\s)(?:-|\bNOT\s+)([a-zA-Z0-9_.\-]+)',
+            _strip_exclusions_preserve_quotes,
+            text_without_ops,
+            flags=re.IGNORECASE,
+        )
+        boolean_operator = "OR" if re.search(r"\bOR\b", combined_clean) else "AND"
+        # Strip standalone boolean keywords AND / OR while preserving original word order
+        combined_clean = re.sub(r"\b(AND|OR)\b", " ", combined_clean)
+
+        # Handle unmatched quotes / excess punctuation safely
+        clean_no_quotes = re.sub(r'["\']', " ", combined_clean)
         normalized = " ".join(clean_no_quotes.split())
 
         # 4. Tokenization: split on whitespace while keeping technical characters
-        tokens = [t.lower() for t in normalized.split() if t]
+        tokens = [t.lower().strip(".,;!?()[]{}") for t in normalized.split()]
+        tokens = [t for t in tokens if t]
+        normalized = " ".join(tokens)
         content_tokens = [t for t in tokens if t not in STOP_WORDS] or list(tokens)
+
+        # 4b. Singular/plural morphological variants
+        term_variants: Dict[str, List[str]] = {}
+        for tok in content_tokens:
+            vs = _simple_plural_variants(tok)
+            if vs:
+                term_variants[tok] = vs
+
+        # 4c. Lightweight language detection
+        detected_language = detect_query_language(normalized or clean_raw)
 
         # 5. Technical identifier detection
         has_tech = any(pattern.search(clean_raw) for pattern in TECHNICAL_PATTERNS) or any(
@@ -154,6 +247,10 @@ class QueryProcessor:
             content_tokens=content_tokens,
             domain_filter=domain_filter,
             language_filter=language_filter,
+            excluded_terms=excluded_terms,
+            boolean_operator=boolean_operator,
+            term_variants=term_variants,
+            detected_language=detected_language,
         )
 
     def _classify_intent(self, raw_query: str, tokens: List[str]) -> Tuple[str, float]:

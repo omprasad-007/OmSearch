@@ -1,4 +1,4 @@
-import type { SearchResponse, SuggestionsResponse, SearchStats, CrawledPagesResponse } from './types';
+import type { SearchResponse, SuggestionsResponse, SearchStats, CrawledPagesResponse, SearchFilters } from './types';
 
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ||
@@ -32,16 +32,24 @@ export async function fetchSearch(
   query: string,
   page: number = 1,
   size: number = 10,
-  domain?: string
+  domain?: string,
+  filters?: SearchFilters
 ): Promise<SearchResponse> {
   const params = new URLSearchParams({
     q: query,
     page: page.toString(),
     size: size.toString(),
   });
-  if (domain) {
-    params.append('domain', domain);
-  }
+  const effectiveDomain = filters?.domain || domain;
+  if (effectiveDomain) params.append('domain', effectiveDomain);
+  if (filters?.mode) params.append('mode', filters.mode);
+  if (filters?.contentType) params.append('content_type', filters.contentType);
+  if (filters?.dateFrom) params.append('date_from', filters.dateFrom);
+  if (filters?.dateTo) params.append('date_to', filters.dateTo);
+  if (filters?.exactPhrase) params.append('exact_phrase', filters.exactPhrase);
+  if (filters?.lang) params.append('lang', filters.lang);
+  if (filters?.safeSearch === false) params.append('safe_search', 'false');
+  if (filters?.explain) params.append('explain', 'true');
 
   try {
     const response = await fetch(`${API_BASE_URL}/api/v1/search?${params.toString()}`);
@@ -98,16 +106,22 @@ export async function fetchSearch(
   throw new Error(`Search index unavailable for query "${query}"`);
 }
 
-export async function fetchSuggestions(query: string): Promise<string[]> {
+export async function fetchSuggestions(query: string, signal?: AbortSignal): Promise<string[]> {
   if (!query.trim()) return [];
   try {
     const params = new URLSearchParams({ q: query, limit: '6' });
-    const response = await fetch(`${API_BASE_URL}/api/v1/suggestions?${params.toString()}`);
+    const response = await fetch(`${API_BASE_URL}/api/v1/suggestions?${params.toString()}`, { signal });
     if (response.ok) {
       const data: SuggestionsResponse = await response.json();
-      return data.suggestions || [];
+      const merged = [...(data.suggestions || [])];
+      for (const p of (data.popular || [])) {
+        if (!merged.includes(p)) merged.push(p);
+      }
+      return merged.slice(0, 6);
     }
-  } catch {}
+  } catch (err: any) {
+    if (err?.name === 'AbortError') return [];
+  }
 
   const localDefaults = [
     'Web crawler architecture',

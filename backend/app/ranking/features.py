@@ -23,6 +23,9 @@ class CandidateFeatures:
     freshness: float
     quality: float
     spam_risk: float
+    url_match: float = 0.0
+    heading_match: float = 0.0
+    semantic_score: float = 0.0
 
     def to_dict(self) -> Dict[str, float]:
         return {
@@ -32,6 +35,9 @@ class CandidateFeatures:
             "exact_title_match": round(self.exact_title_match, 3),
             "phrase_match": round(self.phrase_match, 3),
             "keyword_coverage": round(self.keyword_coverage, 3),
+            "url_match": round(self.url_match, 3),
+            "heading_match": round(self.heading_match, 3),
+            "semantic_score": round(self.semantic_score, 3),
             "authority": round(self.authority, 3),
             "freshness": round(self.freshness, 3),
             "quality": round(self.quality, 3),
@@ -140,6 +146,27 @@ class FeatureExtractor:
         quality = quality_res["quality_score"]
         spam_risk = quality_res["spam_risk"]
 
+        # 8. URL path match signal (strong navigational indicator)
+        url_lower = url.lower()
+        url_match = 0.0
+        if eval_tokens:
+            url_hits = sum(1 for t in eval_tokens if re.search(rf"(?:[/_\-.]|^){re.escape(t)}(?:[/_\-.]|$)", url_lower))
+            url_match = min(1.0, url_hits / len(eval_tokens))
+
+        # 9. Heading match signal (when headings metadata is available)
+        headings_val = candidate.get("headings") or []
+        if isinstance(headings_val, str):
+            headings_text = headings_val.lower()
+        else:
+            headings_text = " ".join(str(h) for h in headings_val).lower()
+        heading_match = 0.0
+        if headings_text and eval_tokens:
+            h_hits = sum(1 for t in eval_tokens if re.search(rf"\b{re.escape(t)}\b", headings_text))
+            heading_match = min(1.0, h_hits / len(eval_tokens))
+
+        # 10. Semantic similarity signal (0.0 when running pure keyword search)
+        semantic_score = max(0.0, min(1.0, float(candidate.get("_semantic_score") or 0.0)))
+
         return CandidateFeatures(
             doc_id=doc_id,
             url=url,
@@ -153,4 +180,7 @@ class FeatureExtractor:
             freshness=freshness,
             quality=quality,
             spam_risk=spam_risk,
+            url_match=url_match,
+            heading_match=heading_match,
+            semantic_score=semantic_score,
         )

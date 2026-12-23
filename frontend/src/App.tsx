@@ -3,6 +3,7 @@ import { BrandEmblem } from './components/BrandEmblem';
 import { IngestionDashboardModal } from './components/IngestionDashboardModal';
 import { CrawledPagesModal } from './components/CrawledPagesModal';
 import { fetchSearch, fetchSuggestions, fetchStats } from './api';
+import { getSafeHttpUrl, renderHighlightedText } from './utils/safeHighlight';
 import type { SearchResponse, SearchStats, SearchResultItem } from './types';
 
 const EXAMPLE_QUERIES = [
@@ -716,6 +717,26 @@ export const App: React.FC = () => {
                 </div>
               </div>
 
+              {/* Did you mean spell-check suggestion */}
+              {data.spelling_suggestion &&
+                data.spelling_suggestion.toLowerCase() !== data.query.toLowerCase() && (
+                  <div className="mb-4 text-[14px] text-[#57423b] flex items-center gap-1.5">
+                    <span>Did you mean:</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const suggestion = data.spelling_suggestion!;
+                        setQuery(suggestion);
+                        executeSearch(suggestion, 1);
+                      }}
+                      className="text-[#a03b14] font-semibold italic hover:underline bg-transparent border-none p-0 cursor-pointer"
+                    >
+                      {data.spelling_suggestion}
+                    </button>
+                    <span>?</span>
+                  </div>
+                )}
+
               {/* Asymmetric Main Results Layout */}
               <div className="flex flex-col lg:flex-row gap-6">
                 {/* Primary 680px Reading Column */}
@@ -773,22 +794,19 @@ export const App: React.FC = () => {
                           {/* Title */}
                           <h2 className="text-[18px] leading-[26px] font-semibold text-[#1b1c1a] group-hover:text-[#a03b14] transition-colors">
                             <a
-                              href={item.url}
+                              href={getSafeHttpUrl(item.url)}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="hover:underline"
                             >
-                              {item.title}
+                              {renderHighlightedText(item.title)}
                             </a>
                           </h2>
 
                           {/* Snippet */}
-                          <p
-                            className="text-[14px] leading-[22px] text-[#1b1c1a]"
-                            dangerouslySetInnerHTML={{
-                              __html: item.snippet || 'No excerpt available.',
-                            }}
-                          />
+                          <p className="text-[14px] leading-[22px] text-[#1b1c1a]">
+                            {renderHighlightedText(item.snippet || 'No excerpt available.')}
+                          </p>
 
                           {/* Metadata strip */}
                           <div className="flex items-center flex-wrap gap-3 font-mono text-[12px] text-[#5e5f5b] mt-1">

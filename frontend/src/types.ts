@@ -26,6 +26,9 @@ export interface SearchResponse {
   results: SearchResultItem[];
   is_early_index: boolean;
   message?: string;
+  query_intent?: string;
+  spelling_suggestion?: string;
+  ranking_version?: string;
 }
 
 export interface SuggestionsResponse {

@@ -22,6 +22,7 @@ class RobotsCacheEntry:
         status_code: int,
         allow_all: bool = False,
         disallow_all: bool = False,
+        user_agent: str = DEFAULT_USER_AGENT,
     ):
         self.parser = parser
         self.fetched_at = fetched_at
@@ -31,7 +32,7 @@ class RobotsCacheEntry:
         self.crawl_delay: Optional[float] = None
         if parser:
             try:
-                delay = parser.crawl_delay(DEFAULT_USER_AGENT)
+                delay = parser.crawl_delay(user_agent)
                 if delay is not None:
                     self.crawl_delay = max(float(delay), DEFAULT_PER_HOST_DELAY)
             except Exception:
@@ -106,7 +107,12 @@ class RobotsPolicyManager:
 
                 if status_code == 200:
                     parser = Protego.parse(resp.text)
-                    entry = RobotsCacheEntry(parser=parser, fetched_at=now, status_code=200)
+                    entry = RobotsCacheEntry(
+                        parser=parser,
+                        fetched_at=now,
+                        status_code=200,
+                        user_agent=self.user_agent,
+                    )
                 elif status_code in (404, 410):
                     # 404/410 means no restrictions
                     entry = RobotsCacheEntry(parser=None, fetched_at=now, status_code=status_code, allow_all=True)

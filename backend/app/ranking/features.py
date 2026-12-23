@@ -58,17 +58,29 @@ class FeatureExtractor:
         url = candidate.get("url", "")
         title = candidate.get("title", "")
         content = candidate.get("content", "")
-        raw_score = float(candidate.get("_score") or candidate.get("score") or 1.0)
+        snippet = candidate.get("snippet", "")
+        # Prefer pure BM25 score when supplied separately from SQL composite sort score
+        raw_score = float(
+            candidate.get("_raw_bm25")
+            if candidate.get("_raw_bm25") is not None
+            else (candidate.get("_score") or candidate.get("score") or 0.0)
+        )
 
         # 1. Bounded BM25 transform: log(1 + score) normalized assuming typical top BM25 is ~10-30
         bm25_norm = min(1.0, math.log1p(max(0.0, raw_score)) / 3.5)
 
-        # 2. Title term coverage
+        # Focus coverage checks on substantive content tokens (ignore stop words like "the", "how", "to")
+        eval_tokens = query.content_tokens or query.tokens
+
+        # 2. Title term coverage (word-boundary token matching avoids "go" matching "good")
         title_lower = title.lower()
         title_tokens = set(re.findall(r"\b\w+\b", title_lower))
-        if query.tokens:
-            overlap = sum(1 for t in query.tokens if t in title_tokens)
-            title_coverage = overlap / len(query.tokens)
+        if eval_tokens:
+            overlap = sum(
+                1 for t in eval_tokens
+                if t in title_tokens or re.search(rf"\b{re.escape(t)}\b", title_lower)
+            )
+            title_coverage = overlap / len(eval_tokens)
         else:
             title_coverage = 0.0
 
@@ -77,26 +89,36 @@ class FeatureExtractor:
 
         # 4. Phrase match
         phrase_match = 0.0
+        content_lower = content.lower()
         if query.quoted_phrases:
             matched_phrases = sum(
                 1 for qp in query.quoted_phrases
-                if qp.lower() in title_lower or qp.lower() in content.lower()
+                if qp.lower() in title_lower or qp.lower() in content_lower
             )
             phrase_match = matched_phrases / len(query.quoted_phrases)
-        elif len(query.tokens) > 1 and query.normalized_query in content.lower():
+        elif len(query.tokens) > 1 and query.normalized_query in content_lower:
             phrase_match = 0.5
 
-        # 4b. Specific Keyword Coverage across entire document (title + snippet + content)
-        doc_full_text = f"{title} {candidate.get('snippet', '')} {content}".lower()
-        if query.tokens:
-            matched_kws = sum(1 for t in query.tokens if t in doc_full_text)
-            keyword_coverage = matched_kws / len(query.tokens)
+        # 4b. Specific Keyword Coverage across entire document using word boundaries (accepts synonyms)
+        doc_full_text = f"{title} {snippet} {content}".lower()
+        doc_word_set = set(re.findall(r"\b\w+\b", doc_full_text))
+        if eval_tokens:
+            syn_set = set(s.lower() for s in (query.expanded_synonyms or []))
+            matched_kws = 0
+            for t in eval_tokens:
+                if t in doc_word_set or re.search(rf"\b{re.escape(t)}\b", doc_full_text):
+                    matched_kws += 1
+                elif syn_set and any(s in doc_word_set for s in syn_set):
+                    matched_kws += 1
+            keyword_coverage = matched_kws / len(eval_tokens)
         else:
             keyword_coverage = 1.0
 
-        # 5. Link authority (PageRank)
+        # 5. Link authority (PageRank table first, falling back to document-level pagerank)
         pr_map = authority_lookup or {}
-        raw_pr = pr_map.get(url, 0.0)
+        raw_pr = pr_map.get(url)
+        if raw_pr is None or raw_pr <= 0:
+            raw_pr = float(candidate.get("pagerank") or 0.0)
         # Log-scaled PageRank normalization
         authority = min(1.0, math.log1p(raw_pr * 100.0) / 2.0) if raw_pr > 0 else 0.05
 

@@ -155,24 +155,60 @@ class SQLiteFTSRepository:
             except Exception:
                 pass
 
-    def _build_fts_query(self, query_text: str, mode: str = "and") -> str:
+    def _build_fts_query(
+        self,
+        query_text: str,
+        mode: str = "and",
+        quoted_phrases: Optional[List[str]] = None,
+        synonym_map: Optional[Dict[str, List[str]]] = None,
+    ) -> str:
         """
         Build safe, precision-focused FTS5 query strings.
-        - 'and': Requires ALL keywords to match (near-100% precision for specific search terms).
+        - 'and': Requires ALL substantive (non-stop-word) keywords + exact quoted phrases.
         - 'phrase': Matches exact continuous multi-word phrase.
-        - 'or': Fallback matching any keyword when strict AND yields 0 documents.
+        - 'or': Fallback matching any substantive keyword when strict AND yields 0 documents.
+        Uses tight prefix matching (only final token or tokens >= 4 chars) to avoid noisy expansion.
         """
-        tokens = [t for t in re.findall(r'[\w]+', query_text.lower()) if len(t) >= 1]
-        if not tokens:
+        from app.ranking.query_processor import STOP_WORDS
+
+        raw_tokens = [t for t in re.findall(r'[\w]+', query_text.lower()) if len(t) >= 1]
+        if not raw_tokens and not quoted_phrases:
             return ""
-        if len(tokens) == 1:
-            return f'"{tokens[0]}"*'
+
+        tokens = [t for t in raw_tokens if t not in STOP_WORDS] or raw_tokens
+        phrase_clauses: List[str] = []
+        for qp in (quoted_phrases or []):
+            p_tokens = [t for t in re.findall(r'[\w]+', qp.lower()) if t]
+            if p_tokens:
+                phrase_clauses.append(f'"{" ".join(p_tokens)}"')
+
         if mode == "phrase":
-            return f'"{ " ".join(tokens) }"'
-        elif mode == "and":
-            return " AND ".join(f'"{t}"*' for t in tokens)
-        else:
-            return " OR ".join(f'"{t}"*' for t in tokens)
+            return f'"{" ".join(raw_tokens)}"'
+
+        def _term_expr(tok: str, is_last: bool) -> str:
+            use_prefix = is_last or len(tok) >= 4
+            base = f'"{tok}"*' if use_prefix else f'"{tok}"'
+            syns = (synonym_map or {}).get(tok) or []
+            if syns:
+                syn_terms = [base]
+                for s in syns[:2]:
+                    sc = re.sub(r'[^\w]+', '', s.lower())
+                    if sc and sc != tok:
+                        syn_terms.append(f'"{sc}"*' if (is_last or len(sc) >= 4) else f'"{sc}"')
+                if len(syn_terms) > 1:
+                    return f"({' OR '.join(syn_terms)})"
+            return base
+
+        term_clauses = [
+            _term_expr(t, idx == len(tokens) - 1)
+            for idx, t in enumerate(tokens)
+        ]
+
+        if mode == "and":
+            parts = phrase_clauses + term_clauses
+            return " AND ".join(parts)
+        parts = phrase_clauses + term_clauses
+        return " OR ".join(parts)
 
     def _sanitize_fts_query(self, query_text: str) -> str:
         """Backward-compatible helper returning AND query for strict keyword precision."""
@@ -262,7 +298,12 @@ class SQLiteFTSRepository:
             return None
         return dict(row)
 
-    def search_documents(self, query_body: Dict[str, Any]) -> Dict[str, Any]:
+    def search_documents(
+        self,
+        query_body: Dict[str, Any],
+        quoted_phrases: Optional[List[str]] = None,
+        synonym_map: Optional[Dict[str, List[str]]] = None,
+    ) -> Dict[str, Any]:
         """
         Execute BM25 search across SQLite FTS5 index.
         Matches OpenSearch response schema with sub-10ms execution.
@@ -305,10 +346,20 @@ class SQLiteFTSRepository:
         hits: List[Dict[str, Any]] = []
         total_count = 0
 
-        if tokens:
-            # 1. Build strict AND query first to ensure all specific keywords are in matched docs
-            fts_query_and = self._build_fts_query(clean_q, mode="and")
-            fts_query_or = self._build_fts_query(clean_q, mode="or")
+        if tokens or quoted_phrases:
+            # 1. Build strict AND query over substantive tokens + quoted phrases + synonym groups
+            fts_query_and = self._build_fts_query(
+                clean_q,
+                mode="and",
+                quoted_phrases=quoted_phrases,
+                synonym_map=synonym_map,
+            )
+            fts_query_or = self._build_fts_query(
+                clean_q,
+                mode="or",
+                quoted_phrases=quoted_phrases,
+                synonym_map=synonym_map,
+            )
 
             # Check if strict AND produces results
             try:
@@ -317,21 +368,13 @@ class SQLiteFTSRepository:
             except Exception:
                 count_and = 0
 
-            # If fewer than 3 strict results exist, dynamically crawl & index pages for the searched words
-            if count_and < 3 and len(clean_q) >= 2 and not domain_filter and not lang_filter:
-                try:
-                    from app.services.on_demand_indexer import get_on_demand_indexer
-                    get_on_demand_indexer().crawl_and_index_query(clean_q)
-                    cur = conn.execute("SELECT COUNT(*) FROM documents_fts WHERE documents_fts MATCH ?", [fts_query_and])
-                    count_and = cur.fetchone()[0]
-                except Exception as e:
-                    logger.debug("On-demand keyword indexing notice: %s", e)
-
             fts_query = fts_query_and if count_and > 0 else fts_query_or
 
             # Prepare parameters for exact title and phrase match boost
             phrase_pattern = f"%{clean_q.lower()}%"
-            primary_token_pattern = f"%{tokens[0]}%"
+            from app.ranking.query_processor import STOP_WORDS
+            substantive = [t for t in tokens if t not in STOP_WORDS] or tokens
+            primary_token_pattern = f"%{substantive[0]}%"
             # Full-text BM25 search with ranking weights
             base_where = "WHERE documents_fts MATCH ?"
             params: List[Any] = [fts_query]
@@ -359,11 +402,7 @@ class SQLiteFTSRepository:
             SELECT 
                 d.id, d.url, d.canonical_url, d.domain, d.title, d.snippet, d.content,
                 d.language, d.document_type, d.published_at, d.indexed_at, d.pagerank,
-                COALESCE(
-                    snippet(documents_fts, 1, '<mark>', '</mark>', '...', 25),
-                    snippet(documents_fts, 0, '<mark>', '</mark>', '...', 20),
-                    d.snippet
-                ) AS highlighted_snippet,
+                ranked.highlighted_snippet AS highlighted_snippet,
                 -ranked.score AS bm25_score,
                 (
                     CASE 
@@ -376,13 +415,19 @@ class SQLiteFTSRepository:
                     (COALESCE(d.pagerank, 0.0) * 10.0)
                 ) AS accuracy_score
             FROM (
-                SELECT rowid, bm25(documents_fts, 15.0, 4.0, 1.0) AS score
+                SELECT
+                    rowid,
+                    bm25(documents_fts, 15.0, 4.0, 1.0) AS score,
+                    COALESCE(
+                        NULLIF(snippet(documents_fts, 2, '<mark>', '</mark>', '...', 28), ''),
+                        NULLIF(snippet(documents_fts, 1, '<mark>', '</mark>', '...', 25), ''),
+                        NULLIF(snippet(documents_fts, 0, '<mark>', '</mark>', '...', 20), '')
+                    ) AS highlighted_snippet
                 FROM documents_fts
                 WHERE documents_fts MATCH ?
                 ORDER BY score ASC
                 LIMIT ?
             ) ranked
-            JOIN documents_fts ON documents_fts.rowid = ranked.rowid
             JOIN documents d ON d.rowid = ranked.rowid
             {base_where.replace("documents_fts MATCH ?", "1=1")}
             ORDER BY accuracy_score DESC
@@ -409,13 +454,15 @@ class SQLiteFTSRepository:
                     "indexed_at": r["indexed_at"],
                     "pagerank": float(r["pagerank"] or 0.0),
                 }
-                hl = r["highlighted_snippet"]
+                hl = r["highlighted_snippet"] or r["snippet"]
                 highlight_dict = {"content": [hl]} if hl else {}
-                score = round(float(r["accuracy_score"] if "accuracy_score" in r.keys() else (r["bm25_score"] or 1.0)), 4)
+                raw_bm25 = max(0.0, float(r["bm25_score"] or 0.0))
+                score = round(float(r["accuracy_score"] if "accuracy_score" in r.keys() else (raw_bm25 or 1.0)), 4)
 
                 hits.append({
                     "_id": r["id"],
                     "_score": max(0.01, score),
+                    "_raw_bm25": round(raw_bm25, 4),
                     "_source": doc_dict,
                     "highlight": highlight_dict,
                 })

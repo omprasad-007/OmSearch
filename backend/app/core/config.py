@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     MAX_QUERY_LENGTH: int = 200
     DEFAULT_PAGE_SIZE: int = 10
     MAX_PAGE_SIZE: int = 50
+    ON_DEMAND_CRAWL_ENABLED: bool = True
+    SYNC_ON_DEMAND_CRAWL: bool = False  # Keep search fast; crawl missing queries in background
+    SEARCH_MAX_RESULTS_PER_DOMAIN: int = 3  # Soft domain diversity cap per window
 
     # OpenSearch
     OPENSEARCH_HOST: str = "127.0.0.1"

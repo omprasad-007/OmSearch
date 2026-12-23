@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ExternalLink, Copy, Check } from 'lucide-react';
 import type { SearchResultItem } from '../types';
+import { getSafeHttpUrl, renderHighlightedText } from '../utils/safeHighlight';
 
 interface SearchResultCardProps {
   item: SearchResultItem;
@@ -24,6 +25,8 @@ export const SearchResultCard: React.FC<SearchResultCardProps> = ({ item }) => {
       })
     : null;
 
+  const safeUrl = getSafeHttpUrl(item.url);
+
   return (
     <article className="result-card">
       <div className="result-breadcrumb">
@@ -45,24 +48,24 @@ export const SearchResultCard: React.FC<SearchResultCardProps> = ({ item }) => {
 
       <h2 className="result-title">
         <a
-          href={item.url}
+          href={safeUrl}
           target="_blank"
           rel="noopener noreferrer"
-          dangerouslySetInnerHTML={{ __html: item.title }}
-        />
+        >
+          {renderHighlightedText(item.title)}
+        </a>
       </h2>
 
-      <p
-        className="result-snippet"
-        dangerouslySetInnerHTML={{ __html: item.snippet }}
-      />
+      <p className="result-snippet">
+        {renderHighlightedText(item.snippet)}
+      </p>
 
       <div className="result-footer">
         {formattedDate && <span>Published {formattedDate}</span>}
         <span className="score-badge">Score: {item.score}</span>
         <span style={{ textTransform: 'uppercase' }}>{item.language}</span>
         <a
-          href={item.url}
+          href={safeUrl}
           target="_blank"
           rel="noopener noreferrer"
           style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', marginLeft: 'auto' }}

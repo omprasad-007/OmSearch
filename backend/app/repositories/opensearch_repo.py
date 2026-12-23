@@ -222,11 +222,21 @@ class OpenSearchRepository:
                 pass
         return doc
 
-    def search_documents(self, query_body: Dict[str, Any], index_target: Optional[str] = None) -> Dict[str, Any]:
+    def search_documents(
+        self,
+        query_body: Dict[str, Any],
+        index_target: Optional[str] = None,
+        quoted_phrases: Optional[List[str]] = None,
+        synonym_map: Optional[Dict[str, List[str]]] = None,
+    ) -> Dict[str, Any]:
         """Execute BM25 search against OpenSearch with graceful fallback."""
         target = index_target or self.settings.OPENSEARCH_INDEX_ALIAS
         if not self._is_online():
-            return self._fallback_search(query_body)
+            return self._fallback_search(
+                query_body,
+                quoted_phrases=quoted_phrases,
+                synonym_map=synonym_map,
+            )
 
         try:
             client = self.get_client()
@@ -236,7 +246,11 @@ class OpenSearchRepository:
         except Exception as e:
             self._is_connected = False
             logger.warning("OpenSearch search failed or unavailable (%s). Using fallback evaluation.", e)
-            return self._fallback_search(query_body)
+            return self._fallback_search(
+                query_body,
+                quoted_phrases=quoted_phrases,
+                synonym_map=synonym_map,
+            )
 
     def get_suggestions(self, prefix: str, size: int = 5) -> List[str]:
         """Fetch title prefix autocompletions."""
@@ -444,13 +458,22 @@ class OpenSearchRepository:
         except Exception:
             pass
 
-    def _fallback_search(self, query_body: Dict[str, Any]) -> Dict[str, Any]:
+    def _fallback_search(
+        self,
+        query_body: Dict[str, Any],
+        quoted_phrases: Optional[List[str]] = None,
+        synonym_map: Optional[Dict[str, List[str]]] = None,
+    ) -> Dict[str, Any]:
         """High-speed disk-backed SQLite FTS5 search (scaling to 10M docs) with in-memory fallback."""
         self._ensure_fallback_store()
 
         # 1. Prioritize ultra-fast disk-backed FTS5 search
         try:
-            fts_resp = self._fts_repo.search_documents(query_body)
+            fts_resp = self._fts_repo.search_documents(
+                query_body,
+                quoted_phrases=quoted_phrases,
+                synonym_map=synonym_map,
+            )
             if fts_resp.get("hits", {}).get("total", {}).get("value", 0) > 0:
                 return fts_resp
         except Exception as e:

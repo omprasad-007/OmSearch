@@ -47,7 +47,14 @@ class NearDuplicateSuppressor:
         accepted_shingles: List[Tuple[Dict[str, Any], Set[str]]] = []
 
         for candidate in ranked_candidates:
-            text = (candidate.get("title", "") + " " + candidate.get("content", "")).strip()
+            raw_content = candidate.get("content", "") or ""
+            # Strip synthetic ingestion metadata headers so short docs on the same site aren't falsely merged
+            cleaned_lines = [
+                line for line in raw_content.splitlines()
+                if not line.lstrip().startswith(("Domain:", "URL:", "Category:"))
+            ]
+            body_only = " ".join(cleaned_lines)
+            text = (candidate.get("title", "") + " " + body_only).strip()
             shingles = compute_shingles(text, shingle_size=self.shingle_size)
 
             is_dup = False

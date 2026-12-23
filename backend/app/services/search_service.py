@@ -52,6 +52,61 @@ class SearchQueryCache:
 
 
 _global_query_cache = SearchQueryCache()
+logger = logging.getLogger(__name__)
+_inflight_crawl_queries: set = set()
+_inflight_crawl_lock = threading.Lock()
+
+
+def _dispatch_background_crawl(query: str) -> None:
+    """Trigger on-demand crawling asynchronously so user searches stay sub-20ms."""
+    key = query.strip().lower()
+    if len(key) < 2:
+        return
+    with _inflight_crawl_lock:
+        if key in _inflight_crawl_queries:
+            return
+        _inflight_crawl_queries.add(key)
+
+    def _worker() -> None:
+        try:
+            from app.services.on_demand_indexer import get_on_demand_indexer
+            new_docs = get_on_demand_indexer().crawl_and_index_query(query)
+            if new_docs:
+                with _global_query_cache._lock:
+                    _global_query_cache._cache.clear()
+        except Exception as e:
+            logger.debug("Background on-demand crawl error for '%s': %s", query, e)
+        finally:
+            with _inflight_crawl_lock:
+                _inflight_crawl_queries.discard(key)
+
+    threading.Thread(target=_worker, daemon=True, name="om-ondemand-crawl").start()
+
+
+def _apply_domain_diversity(
+    items: List[SearchResultItem],
+    max_per_domain: int = 3,
+) -> List[SearchResultItem]:
+    """
+    Soft domain diversity cap: keep at most max_per_domain results per host
+    in the primary ranking band, placing overflow hits after diverse domains
+    so no results are lost.
+    """
+    if max_per_domain <= 0 or len(items) <= max_per_domain:
+        return items
+    primary: List[SearchResultItem] = []
+    overflow: List[SearchResultItem] = []
+    domain_counts: Dict[str, int] = {}
+    for it in items:
+        dom = (it.domain or "").lower()
+        cnt = domain_counts.get(dom, 0)
+        if dom and cnt >= max_per_domain:
+            overflow.append(it)
+        else:
+            primary.append(it)
+            if dom:
+                domain_counts[dom] = cnt + 1
+    return primary + overflow
 
 
 class SearchService:
@@ -127,35 +182,63 @@ class SearchService:
         # 1. Query Understanding Layer
         processed_query: ProcessedQuery = self.query_processor.process(clean_q)
 
-        # 2. Stage 1: Candidate Generation via OpenSearch BM25
-        # Retrieve candidate pool (e.g. top 50)
-        candidate_pool_limit = max(size * page, self.ranking_config.candidate_pool_size)
+        # Honor inline site:/domain: and lang: operators when API params aren't explicitly set
+        effective_domain = domain or processed_query.domain_filter
+        effective_lang = language or processed_query.language_filter
+        retrieval_query = processed_query.normalized_query or clean_q
+
+        # Controlled synonym expansion (only when enabled and not strictly quoted)
+        synonym_map: Dict[str, List[str]] = {}
+        if self.ranking_config.enable_synonyms and not processed_query.quoted_phrases:
+            expanded_all: List[str] = []
+            for tok in (processed_query.content_tokens or processed_query.tokens):
+                syns = self.synonym_expander.get_synonyms(tok)
+                if syns:
+                    synonym_map[tok] = syns[:2]
+                    expanded_all.extend(syns[:2])
+            processed_query.expanded_synonyms = list(dict.fromkeys(expanded_all))
+
+        # 2. Stage 1: Candidate Generation via OpenSearch / SQLite FTS5
+        # Scale candidate pool to support deeper pagination cleanly
+        candidate_pool_limit = min(500, max(size * page + size, self.ranking_config.candidate_pool_size))
         es_query = build_bm25_search_query(
-            query_str=processed_query.normalized_query,
+            query_str=retrieval_query,
             page=1,
             size=candidate_pool_limit,
-            language_filter=language,
-            domain_filter=domain,
+            language_filter=effective_lang,
+            domain_filter=effective_domain,
         )
 
-        response_data = self.repo.search_documents(es_query)
+        response_data = self.repo.search_documents(
+            es_query,
+            quoted_phrases=processed_query.quoted_phrases or None,
+            synonym_map=synonym_map or None,
+        )
         hits_meta = response_data.get("hits", {})
         total_hits = hits_meta.get("total", {})
         total_raw = total_hits.get("value", 0) if isinstance(total_hits, dict) else int(total_hits or 0)
         raw_hits = hits_meta.get("hits", [])
 
         if not raw_hits:
-            try:
-                from app.services.on_demand_indexer import get_on_demand_indexer
-                new_pages = get_on_demand_indexer().crawl_and_index_query(clean_q)
-                if new_pages:
-                    response_data = self.repo.search_documents(es_query)
-                    hits_meta = response_data.get("hits", {})
-                    total_hits = hits_meta.get("total", {})
-                    total_raw = total_hits.get("value", 0) if isinstance(total_hits, dict) else int(total_hits or 0)
-                    raw_hits = hits_meta.get("hits", [])
-            except Exception as e:
-                logger.debug("On-demand crawl error: %s", e)
+            if self.settings.ON_DEMAND_CRAWL_ENABLED:
+                if self.settings.SYNC_ON_DEMAND_CRAWL:
+                    try:
+                        from app.services.on_demand_indexer import get_on_demand_indexer
+                        new_pages = get_on_demand_indexer().crawl_and_index_query(clean_q)
+                        if new_pages:
+                            response_data = self.repo.search_documents(
+                                es_query,
+                                quoted_phrases=processed_query.quoted_phrases or None,
+                                synonym_map=synonym_map or None,
+                            )
+                            hits_meta = response_data.get("hits", {})
+                            total_hits = hits_meta.get("total", {})
+                            total_raw = total_hits.get("value", 0) if isinstance(total_hits, dict) else int(total_hits or 0)
+                            raw_hits = hits_meta.get("hits", [])
+                    except Exception as e:
+                        logger.debug("On-demand crawl error: %s", e)
+                else:
+                    _dispatch_background_crawl(retrieval_query)
 
         if not raw_hits:
             took_ms = round((time.perf_counter() - start_time) * 1000, 2)
@@ -171,87 +254,89 @@ class SearchService:
                 query_intent=processed_query.intent,
                 spelling_suggestion=processed_query.spelling_suggestion,
                 ranking_version=self.ranking_config.version,
+                message=(
+                    "No indexed matches yet; fetching fresh web pages in the background."
+                    if self.settings.ON_DEMAND_CRAWL_ENABLED and not self.settings.SYNC_ON_DEMAND_CRAWL
+                    else None
+                ),
             )
 
-        # Format candidates
-        candidate_items = []
-        for hit in raw_hits:
-            source = hit.get("_source", {})
-            candidate_items.append({
-                "id": hit.get("_id", source.get("id", "")),
-                "url": source.get("url", ""),
-                "canonical_url": source.get("canonical_url", ""),
-                "domain": source.get("domain", ""),
-                "title": source.get("title", ""),
-                "content": source.get("content", ""),
-                "snippet": source.get("snippet", ""),
-                "language": source.get("language", "en"),
-                "published_at": source.get("published_at"),
-                "indexed_at": source.get("indexed_at"),
-                "document_type": source.get("document_type", "webpage"),
-                "_score": float(hit.get("_score") or 0.0),
-                "highlight": hit.get("highlight", {}),
-            })
+        def _format_hits(hit_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+            formatted = []
+            for hit in hit_list:
+                source = hit.get("_source", {})
+                formatted.append({
+                    "id": hit.get("_id", source.get("id", "")),
+                    "url": source.get("url", ""),
+                    "canonical_url": source.get("canonical_url", ""),
+                    "domain": source.get("domain", ""),
+                    "title": source.get("title", ""),
+                    "content": source.get("content", ""),
+                    "snippet": source.get("snippet", ""),
+                    "language": source.get("language", "en"),
+                    "published_at": source.get("published_at"),
+                    "indexed_at": source.get("indexed_at"),
+                    "document_type": source.get("document_type", "webpage"),
+                    "pagerank": float(source.get("pagerank") or 0.0),
+                    "_score": float(hit.get("_score") or 0.0),
+                    "_raw_bm25": hit.get("_raw_bm25"),
+                    "highlight": hit.get("highlight", {}),
+                })
+            return formatted
 
-        # Strict Keyword Relevance Guard:
-        # Guarantee that returned results are strictly and solely relevant to the searched keywords
-        query_terms = [t for t in re.findall(r'[\w]+', clean_q.lower()) if len(t) >= 1]
-        STOP_WORDS = {
-            "the", "a", "an", "is", "are", "was", "were", "in", "at", "of", "on", "for", 
-            "to", "by", "with", "about", "and", "or", "what", "where", "which", "who", 
-            "whom", "how", "why", "when", "my", "your", "his", "her", "its", "their", 
-            "our", "me", "you", "him", "them", "us", "can", "could", "should", "would", 
-            "do", "does", "did"
-        }
-        substantive_kws = [w for w in query_terms if w not in STOP_WORDS and len(w) >= 2]
-        if not substantive_kws:
-            substantive_kws = query_terms
+        candidate_items = _format_hits(raw_hits)
 
-        # Primary keywords: non-numeric tokens that carry the core subject
-        primary_kws = [w for w in substantive_kws if not w.isdigit()]
-        if not primary_kws:
-            primary_kws = substantive_kws
+        # Strict Keyword Relevance Guard (word-boundary matching + synonym awareness)
+        from app.ranking.query_processor import STOP_WORDS
+        query_terms = [t for t in re.findall(r'[\w]+', retrieval_query.lower()) if len(t) >= 1]
+        substantive_kws = [w for w in query_terms if w not in STOP_WORDS and len(w) >= 2] or query_terms
+        primary_kws = [w for w in substantive_kws if not w.isdigit()] or substantive_kws
 
-        def is_doc_relevant(cand):
+        def _kw_matches(kw: str, word_set: set, text: str) -> bool:
+            candidates_to_check = [kw] + synonym_map.get(kw, [])
+            for term in candidates_to_check:
+                tl = term.lower()
+                if tl in word_set:
+                    return True
+                if len(tl) >= 3 and re.search(rf"\b{re.escape(tl)}\b", text):
+                    return True
+            return False
+
+        def is_doc_relevant(cand: Dict[str, Any]) -> bool:
             doc_text = f"{cand.get('title', '')} {cand.get('snippet', '')} {cand.get('content', '')}".lower()
-            if not any(kw in doc_text for kw in primary_kws):
+            word_set = set(re.findall(r'[\w]+', doc_text))
+            # Enforce exact quoted phrases when requested
+            for qp in processed_query.quoted_phrases:
+                if qp.lower() not in doc_text:
+                    return False
+            if not primary_kws:
+                return True
+            if not any(_kw_matches(kw, word_set, doc_text) for kw in primary_kws):
                 return False
-            matched = sum(1 for kw in substantive_kws if kw in doc_text)
+            matched = sum(1 for kw in substantive_kws if _kw_matches(kw, word_set, doc_text))
             min_match = max(1, math.ceil(len(substantive_kws) * 0.5))
             return matched >= min_match
 
         relevant_candidates = [c for c in candidate_items if is_doc_relevant(c)]
 
-        # If fewer than 3 strictly relevant results exist, dynamically crawl & index on-demand!
-        if len(relevant_candidates) < 3 and len(clean_q) >= 2:
-            try:
-                from app.services.on_demand_indexer import get_on_demand_indexer
-                crawled_docs = get_on_demand_indexer().crawl_and_index_query(clean_q)
-                if crawled_docs:
-                    response_data = self.repo.search_documents(es_query)
-                    hits_meta = response_data.get("hits", {})
-                    fresh_hits = hits_meta.get("hits", [])
-                    fresh_candidates = []
-                    for hit in fresh_hits:
-                        source = hit.get("_source", {})
-                        fresh_candidates.append({
-                            "id": hit.get("_id", source.get("id", "")),
-                            "url": source.get("url", ""),
-                            "canonical_url": source.get("canonical_url", ""),
-                            "domain": source.get("domain", ""),
-                            "title": source.get("title", ""),
-                            "content": source.get("content", ""),
-                            "snippet": source.get("snippet", ""),
-                            "language": source.get("language", "en"),
-                            "published_at": source.get("published_at"),
-                            "indexed_at": source.get("indexed_at"),
-                            "document_type": source.get("document_type", "webpage"),
-                            "_score": float(hit.get("_score") or 0.0),
-                            "highlight": hit.get("highlight", {}),
-                        })
-                    relevant_candidates = [c for c in fresh_candidates if is_doc_relevant(c)]
-            except Exception as e:
-                logger.debug("On-demand crawl-and-retry notice: %s", e)
+        # If fewer than 3 relevant results exist, queue background crawl (or sync only if configured)
+        if len(relevant_candidates) < 3 and len(retrieval_query) >= 2 and self.settings.ON_DEMAND_CRAWL_ENABLED:
+            if self.settings.SYNC_ON_DEMAND_CRAWL:
+                try:
+                    from app.services.on_demand_indexer import get_on_demand_indexer
+                    crawled_docs = get_on_demand_indexer().crawl_and_index_query(clean_q)
+                    if crawled_docs:
+                        response_data = self.repo.search_documents(
+                            es_query,
+                            quoted_phrases=processed_query.quoted_phrases or None,
+                            synonym_map=synonym_map or None,
+                        )
+                        fresh_hits = response_data.get("hits", {}).get("hits", [])
+                        relevant_candidates = [c for c in _format_hits(fresh_hits) if is_doc_relevant(c)]
+                except Exception as e:
+                    logger.debug("On-demand crawl-and-retry notice: %s", e)
+            else:
+                _dispatch_background_crawl(retrieval_query)
 
         candidate_items = relevant_candidates
         if not candidate_items:
@@ -321,11 +406,16 @@ class SearchService:
             )
             reranked_items.append(item)
 
-        # 5. Deterministic sorting: [-score, -indexed_at, id]
+        # 5. Deterministic sorting: [-score, id] + soft domain diversity
         reranked_items.sort(
             key=lambda it: (it.score, it.id),
             reverse=True,
         )
+        if not effective_domain:
+            reranked_items = _apply_domain_diversity(
+                reranked_items,
+                max_per_domain=self.settings.SEARCH_MAX_RESULTS_PER_DOMAIN,
+            )
 
         # 6. Pagination of reranked candidates
         total_unique = len(reranked_items)

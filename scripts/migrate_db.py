@@ -49,6 +49,18 @@ def run_migrations():
             if "indexed_urls" not in jobs_cols:
                 conn.execute(text("ALTER TABLE crawl_jobs ADD COLUMN indexed_urls INTEGER DEFAULT 0"))
 
+            # Phase 5 non-destructive tombstone columns on document_registry
+            res_reg = conn.execute(text("PRAGMA table_info(document_registry)"))
+            reg_cols = {row[1] for row in res_reg.fetchall()}
+            if reg_cols:
+                if "is_deleted" not in reg_cols:
+                    print("Adding column 'is_deleted' to 'document_registry' table...")
+                    conn.execute(text("ALTER TABLE document_registry ADD COLUMN is_deleted INTEGER DEFAULT 0"))
+                if "deleted_at" not in reg_cols:
+                    conn.execute(text("ALTER TABLE document_registry ADD COLUMN deleted_at DATETIME"))
+                if "deletion_reason" not in reg_cols:
+                    conn.execute(text("ALTER TABLE document_registry ADD COLUMN deletion_reason TEXT"))
+
         else:
             # PostgreSQL column check & alter
             conn.execute(text("""
@@ -64,6 +76,9 @@ def run_migrations():
                 ALTER TABLE urls ADD COLUMN IF NOT EXISTS lease_expires_at TIMESTAMPTZ;
                 ALTER TABLE crawl_jobs ADD COLUMN IF NOT EXISTS config TEXT;
                 ALTER TABLE crawl_jobs ADD COLUMN IF NOT EXISTS indexed_urls INTEGER DEFAULT 0;
+                ALTER TABLE document_registry ADD COLUMN IF NOT EXISTS is_deleted INTEGER DEFAULT 0;
+                ALTER TABLE document_registry ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+                ALTER TABLE document_registry ADD COLUMN IF NOT EXISTS deletion_reason TEXT;
             """))
 
         conn.commit()

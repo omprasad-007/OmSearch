@@ -303,3 +303,40 @@ class DocumentIdentityService:
         finally:
             if owns_session:
                 db.close()
+
+    def mark_deleted(self, raw_url: str, reason: str = "http_410_gone") -> Dict[str, Any]:
+        """
+        Mark a canonical document as a tombstone (soft-deleted) and queue index removal.
+        Preserves historical capture provenance without deleting archived records.
+        """
+        canonical_url = normalize_url(raw_url)
+        doc_id = compute_url_id(canonical_url)
+        db = self._get_session()
+        owns_session = self._external_session is None
+        try:
+            now = datetime.now(timezone.utc)
+            reg = db.query(DocumentRegistry).filter(DocumentRegistry.doc_id == doc_id).first()
+            if not reg:
+                return {"doc_id": doc_id, "canonical_url": canonical_url, "status": "not_found"}
+
+            reg.is_deleted = 1
+            reg.deleted_at = now
+            reg.deletion_reason = reason[:500]
+            reg.reconciliation_status = "pending_delete"
+            reg.version_sequence = (reg.version_sequence or 1) + 1
+            reg.updated_at = now
+            if owns_session:
+                db.commit()
+            return {
+                "doc_id": doc_id,
+                "canonical_url": canonical_url,
+                "status": "pending_delete",
+                "reason": reason,
+            }
+        except Exception:
+            if owns_session:
+                db.rollback()
+            raise
+        finally:
+            if owns_session:
+                db.close()

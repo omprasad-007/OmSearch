@@ -159,7 +159,10 @@ class DocumentRegistry(Base):
     indexed_at = Column(DateTime(timezone=True), nullable=True)
     version_sequence = Column(Integer, default=1)
     quality_score = Column(Float, default=1.0)
-    reconciliation_status = Column(String(50), default="synced", index=True)  # synced, pending_index, conflict, failed
+    is_deleted = Column(Integer, default=0, index=True)  # Tombstone flag (1 = deleted/unavailable)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    deletion_reason = Column(Text, nullable=True)
+    reconciliation_status = Column(String(50), default="synced", index=True)  # synced, pending_index, pending_delete, conflict, failed
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(
         DateTime(timezone=True),
@@ -308,6 +311,127 @@ class DriveStorageReport(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
+class IndexingJobStatus:
+    PENDING = "pending"
+    RUNNING = "running"
+    PAUSED = "paused"
+    COMPLETED = "completed"
+    PARTIAL_FAILED = "partial_failed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class IndexingBatchStatus:
+    PENDING = "pending"
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    PARTIAL_FAILED = "partial_failed"
+    FAILED = "failed"
+    DEAD_LETTER = "dead_letter"
+
+
+class IndexingJob(Base):
+    """
+    Phase 5 durable indexing job state.
+    Tracks progress across batches, checkpoints, retries, and target index versions.
+    Full page bodies are intentionally NOT stored here (kept in Google Drive / OpenSearch).
+    """
+    __tablename__ = "indexing_jobs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    job_id = Column(String(64), unique=True, nullable=False, index=True)
+    idempotency_key = Column(String(128), unique=True, nullable=True, index=True)
+    source_type = Column(String(50), nullable=False, index=True)
+    index_name = Column(String(128), nullable=False, index=True)
+    index_version = Column(String(32), default="v2")
+    status = Column(String(32), default=IndexingJobStatus.PENDING, index=True)
+    total_documents = Column(Integer, default=0)
+    success_count = Column(Integer, default=0)
+    failed_count = Column(Integer, default=0)
+    retriable_failed_count = Column(Integer, default=0)
+    permanent_failed_count = Column(Integer, default=0)
+    conflict_count = Column(Integer, default=0)
+    batch_count = Column(Integer, default=0)
+    completed_batches = Column(Integer, default=0)
+    retry_count = Column(Integer, default=0)
+    last_checkpoint = Column(String(255), nullable=True)
+    config_json = Column(Text, nullable=True)
+    error_details_json = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class IndexingBatch(Base):
+    """
+    Phase 5 durable bulk indexing batch record.
+    Supports resumable at-least-once indexing with idempotent document IDs.
+    """
+    __tablename__ = "indexing_batches"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    batch_id = Column(String(64), unique=True, nullable=False, index=True)
+    job_id = Column(String(64), ForeignKey("indexing_jobs.job_id", ondelete="CASCADE"), nullable=True, index=True)
+    source_type = Column(String(50), nullable=False, index=True)
+    index_name = Column(String(128), nullable=False, index=True)
+    index_version = Column(String(32), default="v2")
+    document_count = Column(Integer, default=0)
+    payload_bytes = Column(Integer, default=0)
+    success_count = Column(Integer, default=0)
+    failed_count = Column(Integer, default=0)
+    retriable_count = Column(Integer, default=0)
+    permanent_count = Column(Integer, default=0)
+    conflict_count = Column(Integer, default=0)
+    status = Column(String(32), default=IndexingBatchStatus.PENDING, index=True)
+    retry_count = Column(Integer, default=0)
+    max_retries = Column(Integer, default=4)
+    next_retry_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    checkpoint_ref = Column(String(255), nullable=True)
+    drive_archive_batch_id = Column(String(64), nullable=True, index=True)
+    duration_ms = Column(Float, nullable=True)
+    error_summary = Column(Text, nullable=True)
+    failed_docs_json = Column(Text, nullable=True)  # Compact list of {doc_id, error_type, reason}
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class IndexPartition(Base):
+    """
+    Phase 5 OpenSearch index partition and alias lifecycle registry.
+    """
+    __tablename__ = "index_partitions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    partition_id = Column(String(64), unique=True, nullable=False, index=True)
+    index_name = Column(String(128), unique=True, nullable=False, index=True)
+    alias_name = Column(String(128), nullable=False, index=True)
+    index_version = Column(String(32), default="v2")
+    partition_strategy = Column(String(50), default="versioned_alias")  # versioned_alias, rollover, time_based
+    shard_count = Column(Integer, default=1)
+    replica_count = Column(Integer, default=0)
+    doc_count = Column(Integer, default=0)
+    store_bytes = Column(Integer, default=0)
+    is_write_index = Column(Integer, default=0, index=True)
+    is_active_read = Column(Integer, default=0, index=True)
+    status = Column(String(32), default="active", index=True)  # creating, active, read_only, draining, obsolete, deleted
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+    rolled_over_at = Column(DateTime(timezone=True), nullable=True)
+
+
 class DatabaseManager:
     def __init__(self):
         self.settings = get_settings()
@@ -364,8 +488,33 @@ class DatabaseManager:
                 raise ConnectionError("PostgreSQL unreachable")
 
         self._sessionmaker = sessionmaker(autocommit=False, autoflush=False, bind=self._engine)
-        # Ensure all declared tables exist
+        # Ensure all declared tables exist and apply non-destructive column additions
         Base.metadata.create_all(bind=self._engine)
+        self._ensure_phase5_columns()
+
+    def _ensure_phase5_columns(self) -> None:
+        """Idempotently add Phase 5 tombstone columns to existing document_registry tables."""
+        try:
+            with self._engine.connect() as conn:
+                if self._is_sqlite:
+                    cols = {row[1] for row in conn.execute(text("PRAGMA table_info(document_registry)")).fetchall()}
+                    if cols:
+                        if "is_deleted" not in cols:
+                            conn.execute(text("ALTER TABLE document_registry ADD COLUMN is_deleted INTEGER DEFAULT 0"))
+                        if "deleted_at" not in cols:
+                            conn.execute(text("ALTER TABLE document_registry ADD COLUMN deleted_at DATETIME"))
+                        if "deletion_reason" not in cols:
+                            conn.execute(text("ALTER TABLE document_registry ADD COLUMN deletion_reason TEXT"))
+                        conn.commit()
+                else:
+                    conn.execute(text("""
+                        ALTER TABLE document_registry ADD COLUMN IF NOT EXISTS is_deleted INTEGER DEFAULT 0;
+                        ALTER TABLE document_registry ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+                        ALTER TABLE document_registry ADD COLUMN IF NOT EXISTS deletion_reason TEXT;
+                    """))
+                    conn.commit()
+        except Exception as e:
+            logger.debug("Non-destructive schema column check notice: %s", e)
 
     @property
     def is_sqlite(self) -> bool:

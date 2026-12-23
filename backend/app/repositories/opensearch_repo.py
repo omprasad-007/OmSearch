@@ -183,19 +183,47 @@ class OpenSearchRepository:
             return False
 
     def index_documents_bulk(self, docs: List[DocumentModel], index_target: Optional[str] = None) -> int:
-        """Bulk index documents into local cache and OpenSearch."""
+        """
+        Bulk index documents into OpenSearch (_bulk API when reachable) and keep
+        SQLite FTS5 / bounded fallback cache updated.
+        """
+        if not docs:
+            return 0
         target = index_target or self.settings.OPENSEARCH_INDEX_ALIAS
         doc_dicts = [d.to_opensearch_dict() for d in docs]
-        for d_dict in doc_dicts:
-            self._fallback_store[d_dict["id"]] = d_dict
-            self._add_document_to_inverted_index(d_dict)
+
+        # Keep bounded in-memory cache (avoid unbounded RAM growth on massive corpora)
+        if len(self._fallback_store) < 5000:
+            for d_dict in doc_dicts:
+                self._fallback_store[d_dict["id"]] = d_dict
+                self._add_document_to_inverted_index(d_dict)
+            self._save_fallback_store()
+        self._pending_writes = 0
+
+        # Always persist into local SQLite FTS5 index when offline or as local backup
         try:
             self._fts_repo.index_documents_bulk(doc_dicts)
-        except Exception:
-            pass
-        self._save_fallback_store()
-        self._pending_writes = 0
-        return len(docs)
+        except Exception as e:
+            logger.debug("SQLite FTS5 bulk write notice: %s", e)
+
+        # Real OpenSearch _bulk API execution when cluster is reachable
+        if not self._is_online():
+            return len(docs)
+
+        try:
+            from app.indexing.client_manager import get_client_manager
+            client_mgr = get_client_manager()
+            res = client_mgr.bulk_index(index_name=target, documents=doc_dicts)
+            if res.failed_count > 0:
+                logger.warning(
+                    "OpenSearch bulk index partial failure on '%s': %d ok, %d failed.",
+                    target, res.success_count, res.failed_count,
+                )
+            return res.success_count
+        except Exception as e:
+            self._is_connected = False
+            logger.warning("OpenSearch bulk index failed (%s); retained in SQLite FTS5 fallback.", e)
+            return len(docs)
 
     def flush_fallback_store(self):
         """Force flush pending fallback store documents to disk."""
@@ -346,8 +374,8 @@ class OpenSearchRepository:
             }
 
     def _save_fallback_store(self):
-        """Persist offline fallback documents to disk."""
-        if not self._fallback_store:
+        """Persist offline fallback documents to disk (bounded to avoid O(N) churn on massive corpora)."""
+        if not self._fallback_store or len(self._fallback_store) > 5000:
             return
         try:
             with open("om_fallback_store.json", "w", encoding="utf-8") as f:

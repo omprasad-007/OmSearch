@@ -11,9 +11,24 @@ const OPERATOR_TOKEN = 'om-operator-secret-key-2026';
 export const IngestionDashboardModal: React.FC<IngestionDashboardProps> = ({ onClose }) => {
   const [telemetry, setTelemetry] = useState<any>(null);
   const [dailyStatus, setDailyStatus] = useState<any>(null);
+  const [indexingOverview, setIndexingOverview] = useState<any>(null);
+  const [benchResult, setBenchResult] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [planResult, setPlanResult] = useState<any>(null);
+
+  const fetchIndexingOverview = async () => {
+    try {
+      const resp = await fetch(`${API_BASE_URL}/api/v1/indexing/overview`, {
+        headers: { 'X-Operator-Token': OPERATOR_TOKEN },
+      });
+      if (resp.ok) {
+        setIndexingOverview(await resp.json());
+      }
+    } catch {
+      // Honest unavailable state when backend is unreachable
+    }
+  };
 
   const fetchDailyStatus = async () => {
     try {
@@ -29,6 +44,7 @@ export const IngestionDashboardModal: React.FC<IngestionDashboardProps> = ({ onC
 
   const fetchTelemetry = async () => {
     fetchDailyStatus();
+    fetchIndexingOverview();
     try {
       const resp = await fetch(`${API_BASE_URL}/api/v1/ingestion/status`, {
         headers: { 'X-Operator-Token': OPERATOR_TOKEN },
@@ -108,6 +124,31 @@ export const IngestionDashboardModal: React.FC<IngestionDashboardProps> = ({ onC
       fetchTelemetry();
     } catch (e) {
       setActionMessage('Control command failed.');
+    }
+  };
+
+  const executeIndexingAction = async (endpoint: string, body?: Record<string, any>) => {
+    try {
+      setActionMessage(`Running ${endpoint}...`);
+      const resp = await fetch(`${API_BASE_URL}/api/v1/indexing/${endpoint}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Operator-Token': OPERATOR_TOKEN,
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const res = await resp.json();
+      if (endpoint === 'benchmark' && resp.ok) {
+        setBenchResult(res);
+        setActionMessage(`Benchmark completed: ${res.docs_per_second} docs/sec (p95 ${res.bulk_latency_p95_ms} ms).`);
+      } else {
+        setActionMessage(res.message || res.detail || JSON.stringify(res));
+      }
+      setTimeout(() => setActionMessage(null), 6000);
+      fetchIndexingOverview();
+    } catch {
+      setActionMessage(`Indexing command '${endpoint}' failed.`);
     }
   };
 
@@ -348,6 +389,128 @@ export const IngestionDashboardModal: React.FC<IngestionDashboardProps> = ({ onC
               ) : (
                 <p className="text-xs text-stone-500">
                   Daily crawler endpoint unavailable right now (backend offline or waking up on Render).
+                </p>
+              )}
+            </div>
+
+            {/* Phase 5 Indexing Infrastructure Overview (Strictly Real Metrics) */}
+            <div className="p-4 bg-stone-950 border border-stone-800 rounded-lg space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold text-stone-300 uppercase tracking-wider flex items-center gap-2">
+                  <Database size={14} className="text-blue-400" />
+                  Phase 5 — Indexing Infrastructure (Real Telemetry)
+                </h4>
+                {indexingOverview && (
+                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
+                    indexingOverview.index_overview?.available
+                      ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
+                      : 'bg-amber-950/60 text-amber-300 border-amber-700/60'
+                  }`}>
+                    OpenSearch: {indexingOverview.index_overview?.available ? indexingOverview.index_overview.status.toUpperCase() : 'UNAVAILABLE'}
+                  </span>
+                )}
+              </div>
+
+              {indexingOverview ? (
+                <>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+                    <div className="p-2 bg-stone-900/60 rounded border border-stone-800/60">
+                      <span className="text-[10px] text-stone-400 uppercase block">Index Overview</span>
+                      <span className="font-mono font-bold text-white">
+                        {indexingOverview.index_overview?.available
+                          ? `${(indexingOverview.index_overview.total_indexed_documents ?? 0).toLocaleString()} docs`
+                          : 'Unavailable'}
+                      </span>
+                      <span className="text-[10px] text-stone-500 block">
+                        {indexingOverview.index_overview?.available
+                          ? `P:${indexingOverview.index_overview.active_primary_shards} R:${indexingOverview.index_overview.active_replica_shards} · ${indexingOverview.index_overview.active_indexes} idx`
+                          : `SQLite FTS5: ${(indexingOverview.storage?.sqlite_fts_documents ?? 0).toLocaleString()} docs`}
+                      </span>
+                    </div>
+
+                    <div className="p-2 bg-stone-900/60 rounded border border-stone-800/60">
+                      <span className="text-[10px] text-stone-400 uppercase block">Indexing State</span>
+                      <span className="font-semibold text-white">
+                        {indexingOverview.indexing_status}
+                      </span>
+                      <span className="text-[10px] text-stone-500 block">
+                        Workers: {indexingOverview.active_workers}/{indexingOverview.configured_workers} · Batch cap: {indexingOverview.effective_max_batch_docs}
+                      </span>
+                    </div>
+
+                    <div className="p-2 bg-stone-900/60 rounded border border-stone-800/60">
+                      <span className="text-[10px] text-stone-400 uppercase block">Performance</span>
+                      <span className="font-mono font-bold text-emerald-400">
+                        {indexingOverview.performance?.docs_per_second ?? 0} docs/s
+                      </span>
+                      <span className="text-[10px] text-stone-500 block">
+                        p95 bulk: {indexingOverview.performance?.bulk_latency_p95_ms != null ? `${indexingOverview.performance.bulk_latency_p95_ms} ms` : '—'}
+                      </span>
+                    </div>
+
+                    <div className="p-2 bg-stone-900/60 rounded border border-stone-800/60">
+                      <span className="text-[10px] text-stone-400 uppercase block">Recovery</span>
+                      <span className="font-mono font-bold text-white">
+                        {indexingOverview.recovery?.failed_batch_count ?? 0} failed
+                      </span>
+                      <span className="text-[10px] text-stone-500 block">
+                        Incomplete: {indexingOverview.recovery?.incomplete_job_count ?? 0} · Backlog: {indexingOverview.ingestion?.upload_backlog ?? 0}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={() => executeIndexingAction('pause')}
+                      className="px-2.5 py-1.5 bg-stone-900 hover:bg-stone-800 text-stone-200 border border-stone-700 rounded text-[11px] font-medium cursor-pointer"
+                    >
+                      Pause Indexing
+                    </button>
+                    <button
+                      onClick={() => executeIndexingAction('resume')}
+                      className="px-2.5 py-1.5 bg-stone-900 hover:bg-stone-800 text-emerald-300 border border-emerald-800/60 rounded text-[11px] font-medium cursor-pointer"
+                    >
+                      Resume Indexing
+                    </button>
+                    <button
+                      onClick={() => executeIndexingAction('recover')}
+                      className="px-2.5 py-1.5 bg-stone-900 hover:bg-stone-800 text-amber-300 border border-amber-800/60 rounded text-[11px] font-medium cursor-pointer"
+                    >
+                      Recover Stale
+                    </button>
+                    <button
+                      onClick={() => executeIndexingAction('reconcile')}
+                      className="px-2.5 py-1.5 bg-stone-900 hover:bg-stone-800 text-blue-300 border border-blue-800/60 rounded text-[11px] font-medium cursor-pointer"
+                    >
+                      Reconcile Index
+                    </button>
+                    <button
+                      onClick={() => executeIndexingAction('benchmark', { doc_count: 1000, batch_size: 250, workers: 2 })}
+                      className="px-2.5 py-1.5 bg-stone-900 hover:bg-stone-800 text-purple-300 border border-purple-800/60 rounded text-[11px] font-medium cursor-pointer"
+                    >
+                      Run 1K Benchmark
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (window.confirm('Start a controlled OpenSearch _reindex and atomic alias switch?')) {
+                          executeIndexingAction('reindex', { confirm: true, switch_alias: true });
+                        }
+                      }}
+                      className="px-2.5 py-1.5 bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border border-rose-800/60 rounded text-[11px] font-medium cursor-pointer"
+                    >
+                      Controlled Reindex
+                    </button>
+                  </div>
+
+                  {benchResult && (
+                    <div className="p-2.5 bg-stone-900 border border-stone-800 rounded text-[11px] font-mono text-stone-300">
+                      Bench ({benchResult.engine}): {benchResult.indexed_documents} docs in {benchResult.total_duration_seconds}s · {benchResult.docs_per_second} docs/s · p50={benchResult.bulk_latency_p50_ms}ms p95={benchResult.bulk_latency_p95_ms}ms · {benchResult.disk_bytes_per_doc} B/doc · peakRAM={benchResult.python_peak_memory_mb}MB
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs text-stone-500">
+                  Phase 5 overview endpoint unavailable (backend offline or waking up). No demo metrics displayed.
                 </p>
               )}
             </div>

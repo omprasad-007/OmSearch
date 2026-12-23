@@ -42,6 +42,27 @@ class Settings(BaseSettings):
     OPENSEARCH_INDEX_NAME: str = "om_documents_v1"
     OPENSEARCH_INDEX_ALIAS: str = "om_documents"
     OPENSEARCH_TIMEOUT_SECONDS: float = 3.0
+    OPENSEARCH_POOL_MAXSIZE: int = 16
+    OPENSEARCH_SHARDS: int = 1
+    OPENSEARCH_REPLICAS: int = 0
+    OPENSEARCH_REFRESH_INTERVAL: str = "1s"
+    OPENSEARCH_STORAGE_BUDGET_BYTES: int = 20 * 1024 * 1024 * 1024  # 20 GB default active index budget
+
+    # Phase 5 Bulk Indexing & Partitioning Pipeline
+    OPENSEARCH_BULK_MAX_DOCS: int = 500
+    OPENSEARCH_BULK_MAX_BYTES: int = 5 * 1024 * 1024  # 5 MB per bulk request
+    OPENSEARCH_BULK_TIMEOUT_SECONDS: float = 30.0
+    OPENSEARCH_BULK_MAX_RETRIES: int = 4
+    OPENSEARCH_BULK_MAX_INFLIGHT: int = 2
+    OPENSEARCH_BULK_BACKOFF_BASE_SECONDS: float = 0.5
+    OPENSEARCH_BULK_BACKOFF_MAX_SECONDS: float = 15.0
+    INDEXING_WORKER_COUNT: int = 2
+    INDEXING_QUEUE_MAX_SIZE: int = 5000
+    INDEXING_FLUSH_INTERVAL_SECONDS: float = 5.0
+    INDEXING_ADAPTIVE_BATCHING: bool = True
+    INDEXING_PARTITION_STRATEGY: str = "versioned_alias"  # versioned_alias, rollover, time_based
+    INDEXING_PARTITION_MAX_DOCS: int = 1_000_000
+    INDEXING_PERSIST_FULL_BODY_IN_DB: bool = False  # Keep full bodies in Drive/OpenSearch, not Postgres
 
     # Database
     DATABASE_URL: str = "postgresql+psycopg2://om_user:om_password@127.0.0.1:5432/om_search"

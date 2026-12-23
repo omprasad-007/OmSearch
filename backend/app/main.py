@@ -17,6 +17,7 @@ from app.core.logging import setup_logging
 from app.api.v1.router import router as api_v1_router
 from app.api.v1.crawl_router import router as crawl_router
 from app.api.v1.ingestion_router import router as ingestion_router
+from app.api.v1.indexing_router import router as indexing_router
 from app.api.v1.storage_router import router as storage_router
 from app.repositories.opensearch_repo import get_opensearch_repo
 from app.repositories.database import get_db_manager
@@ -129,6 +130,7 @@ async def limit_request_size_middleware(request: Request, call_next):
 app.include_router(api_v1_router)
 app.include_router(crawl_router)
 app.include_router(ingestion_router)
+app.include_router(indexing_router)
 app.include_router(storage_router)
 
 

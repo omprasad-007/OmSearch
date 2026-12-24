@@ -151,6 +151,15 @@ class SharedIndexingGateway:
             )
             db.commit()
 
+            try:
+                from app.core.config import get_settings
+                if get_settings().SEMANTIC_SEARCH_ENABLED:
+                    from app.semantic.vector_store import get_vector_store
+                    emb_text = f"{clean_title} {clean_snippet} {content[:1500]}"
+                    get_vector_store().upsert_embedding_async(ids["doc_id"], emb_text)
+            except Exception as emb_exc:
+                logger.debug("Auto-embedding hook skipped for %s: %s", ids["doc_id"], emb_exc)
+
             return {
                 "doc_id": ids["doc_id"],
                 "url": ids["canonical_url"],

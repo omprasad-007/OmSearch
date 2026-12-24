@@ -90,4 +90,79 @@ describe('OM Search Frontend', () => {
       expect(screen.getByText(/No indexed results found/i)).toBeDefined();
     });
   });
+
+  it('hydrates filters from URL params and displays Knowledge Summary card with headings outline', async () => {
+    window.history.pushState(
+      {},
+      '',
+      '/?q=Quantum+mechanics&p=1&mode=keyword&domain=en.wikipedia.org&lang=en&to=2026-12-31&safe=false'
+    );
+    const searchSpy = vi.spyOn(api, 'fetchSearch').mockResolvedValue({
+      query: 'Quantum mechanics',
+      total: 1,
+      page: 1,
+      size: 10,
+      total_pages: 1,
+      took_ms: 9.5,
+      is_early_index: true,
+      results: [
+        {
+          id: 'wiki-qm',
+          url: 'https://en.wikipedia.org/wiki/Quantum_mechanics',
+          canonical_url: 'https://en.wikipedia.org/wiki/Quantum_mechanics',
+          domain: 'en.wikipedia.org',
+          title: 'Quantum mechanics',
+          snippet: 'Quantum mechanics is a fundamental theory in physics.',
+          language: 'en',
+          score: 1.85,
+          document_type: 'encyclopedia',
+          headings: ['History', 'Mathematical formulation', 'Applications'],
+          highlights: [],
+          published_at: '2026-01-10T00:00:00Z',
+        },
+      ],
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(searchSpy).toHaveBeenCalledWith(
+        'Quantum mechanics',
+        1,
+        10,
+        'en.wikipedia.org',
+        expect.objectContaining({
+          mode: 'keyword',
+          domain: 'en.wikipedia.org',
+          lang: 'en',
+          dateTo: '2026-12-31',
+          safeSearch: false,
+        })
+      );
+      expect(screen.getByLabelText('Knowledge Summary')).toBeDefined();
+      expect(screen.getByText('Section Outline')).toBeDefined();
+      expect(screen.getByText('Mathematical formulation')).toBeDefined();
+    });
+  });
+
+  it('shows actionable zero-result recovery chips for active filters, quotes, and non-hybrid mode', async () => {
+    window.history.pushState({}, '', '/?q=%22obscure+phrase%22&mode=keyword&domain=example.org');
+    vi.spyOn(api, 'fetchSearch').mockResolvedValue({
+      query: '"obscure phrase"',
+      total: 0,
+      page: 1,
+      size: 10,
+      total_pages: 0,
+      took_ms: 1.2,
+      is_early_index: true,
+      results: [],
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText(/No indexed results found/i)).toBeDefined();
+      expect(screen.getAllByText('Clear filters').length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText('Switch to Hybrid')).toBeDefined();
+      expect(screen.getByText('Search without quotes')).toBeDefined();
+    });
+  });
 });

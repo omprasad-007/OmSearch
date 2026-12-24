@@ -124,6 +124,8 @@ def _matches_filters(
     content_type: Optional[str] = None,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
+    intitle_terms: Optional[List[str]] = None,
+    inurl_terms: Optional[List[str]] = None,
     exact_phrases: Optional[List[str]] = None,
     excluded_terms: Optional[List[str]] = None,
     safe_search: bool = True,
@@ -140,7 +142,10 @@ def _matches_filters(
             return False
 
     if content_type:
-        if (cand.get("document_type") or "").lower() != content_type.strip().lower():
+        ct = content_type.strip().lower()
+        doc_type = (cand.get("document_type") or "").lower()
+        url_path = (cand.get("url") or "").lower().split("?", 1)[0].split("#", 1)[0]
+        if doc_type != ct and not url_path.endswith(f".{ct}"):
             return False
 
     if date_from or date_to:
@@ -150,6 +155,18 @@ def _matches_filters(
             return False
         if date_to and (not doc_date or doc_date > date_to):
             return False
+
+    if intitle_terms:
+        title_lower = (cand.get("title") or "").lower()
+        for term in intitle_terms:
+            if term.lower() not in title_lower:
+                return False
+
+    if inurl_terms:
+        url_lower = (cand.get("url") or "").lower()
+        for term in inurl_terms:
+            if term.lower() not in url_lower:
+                return False
 
     full_text = f"{cand.get('title', '')} {cand.get('snippet', '')} {cand.get('content', '')}".lower()
     if exact_phrases:
@@ -304,7 +321,14 @@ class SearchService:
         processed_query: ProcessedQuery = self.query_processor.process(clean_q)
         effective_domain = domain or processed_query.domain_filter
         effective_lang = language or processed_query.language_filter
-        retrieval_query = processed_query.normalized_query or clean_q
+        effective_content_type = content_type or processed_query.content_type_filter
+        effective_date_from = date_from or processed_query.date_from_filter
+        effective_date_to = date_to or processed_query.date_to_filter
+        operator_terms = processed_query.intitle_terms + processed_query.inurl_terms
+        retrieval_query = (
+            processed_query.normalized_query
+            or (" ".join(operator_terms) if operator_terms else clean_q)
+        )
 
         all_phrases = list(processed_query.quoted_phrases)
         if exact_phrase and exact_phrase not in all_phrases:
@@ -315,12 +339,16 @@ class SearchService:
             applied_filters["domain"] = effective_domain
         if effective_lang:
             applied_filters["lang"] = effective_lang
-        if content_type:
-            applied_filters["content_type"] = content_type
-        if date_from:
-            applied_filters["date_from"] = date_from
-        if date_to:
-            applied_filters["date_to"] = date_to
+        if effective_content_type:
+            applied_filters["content_type"] = effective_content_type
+        if effective_date_from:
+            applied_filters["date_from"] = effective_date_from
+        if effective_date_to:
+            applied_filters["date_to"] = effective_date_to
+        if processed_query.intitle_terms:
+            applied_filters["intitle"] = processed_query.intitle_terms
+        if processed_query.inurl_terms:
+            applied_filters["inurl"] = processed_query.inurl_terms
         if all_phrases:
             applied_filters["exact_phrases"] = all_phrases
         if processed_query.excluded_terms:
@@ -447,16 +475,18 @@ class SearchService:
         else:
             candidate_items = keyword_candidates
 
-        # Apply unified filters (domain, lang, content_type, date range, exact_phrase, NOT exclusions, safe_search)
+        # Apply unified filters (domain, lang, content_type, date range, intitle, inurl, exact_phrase, NOT exclusions, safe_search)
         candidate_items = [
             c for c in candidate_items
             if _matches_filters(
                 c,
                 domain=effective_domain,
                 language=effective_lang,
-                content_type=content_type,
-                date_from=date_from,
-                date_to=date_to,
+                content_type=effective_content_type,
+                date_from=effective_date_from,
+                date_to=effective_date_to,
+                intitle_terms=processed_query.intitle_terms or None,
+                inurl_terms=processed_query.inurl_terms or None,
                 exact_phrases=all_phrases or None,
                 excluded_terms=processed_query.excluded_terms or None,
                 safe_search=safe_search,
@@ -520,9 +550,11 @@ class SearchService:
                                 c,
                                 domain=effective_domain,
                                 language=effective_lang,
-                                content_type=content_type,
-                                date_from=date_from,
-                                date_to=date_to,
+                                content_type=effective_content_type,
+                                date_from=effective_date_from,
+                                date_to=effective_date_to,
+                                intitle_terms=processed_query.intitle_terms or None,
+                                inurl_terms=processed_query.inurl_terms or None,
                                 exact_phrases=all_phrases or None,
                                 excluded_terms=processed_query.excluded_terms or None,
                                 safe_search=safe_search,
@@ -587,7 +619,10 @@ class SearchService:
                 query=processed_query,
                 authority_lookup=authority_lookup,
             )
-            final_score, explanations = self.scorer.score_candidate(features)
+            final_score, explanations = self.scorer.score_candidate(
+                features,
+                intent=processed_query.intent,
+            )
             if candidate.get("_rrf_score"):
                 final_score = round(final_score + (candidate["_rrf_score"] * 2.0), 4)
                 explanations.append("Hybrid RRF fusion boost")
@@ -618,6 +653,7 @@ class SearchService:
                     published_at=pub_date,
                     score=round(final_score, 4),
                     document_type=candidate.get("document_type", "webpage"),
+                    headings=list(candidate.get("headings") or []),
                     highlights=snippet_highlights,
                     explanation=explanations if explain else [],
                     features=features.to_dict() if explain else None,

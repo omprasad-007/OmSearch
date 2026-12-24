@@ -31,6 +31,8 @@ def test_html_extractor_basic():
     assert doc.canonical_url == "https://example.com/search-architecture"
     assert doc.language == "en"
     assert "https://example.com/distributed-systems" in doc.outgoing_links
+    assert "Search Engine Architecture" in doc.headings
+    assert doc.to_dict()["headings"] == doc.headings
     assert len(doc.content_hash) == 64
 
 
@@ -40,3 +42,4 @@ def test_html_extractor_handles_empty_html():
     assert doc.title == ""
     assert doc.main_text == ""
     assert doc.outgoing_links == []
+    assert doc.headings == []

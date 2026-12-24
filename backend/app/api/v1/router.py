@@ -92,28 +92,28 @@ def search(
     clean_q = q.strip()
     if not clean_q:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Query string cannot be empty or purely whitespace.",
         )
 
     if mode is not None and mode.lower() not in _VALID_MODES:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Invalid mode '{mode}'. Allowed values: {sorted(_VALID_MODES)}",
         )
     if date_from is not None and not _DATE_RE.match(date_from):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="date_from must be formatted as YYYY-MM-DD.",
         )
     if date_to is not None and not _DATE_RE.match(date_to):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="date_to must be formatted as YYYY-MM-DD.",
         )
     if date_from and date_to and date_from > date_to:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="date_from cannot be after date_to.",
         )
 

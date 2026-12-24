@@ -30,6 +30,7 @@ class SearchResultItem(BaseModel):
     indexed_at: Optional[datetime] = None
     score: float = 0.0
     document_type: str = "webpage"
+    headings: List[str] = Field(default_factory=list)
     highlights: List[str] = Field(default_factory=list)
     explanation: Optional[List[str]] = Field(default_factory=list)
     features: Optional[Dict[str, float]] = None

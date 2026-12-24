@@ -65,6 +65,7 @@ def test_extract_page_metadata_strips_noise_and_resolves_links():
     assert "https://docs.python.org/3/library/asyncio.html" in meta["links"]
     assert "https://fastapi.tiangolo.com/login" not in meta["links"]
     assert "https://fastapi.tiangolo.com/static/logo.png" not in meta["links"]
+    assert "FastAPI Async" in meta["headings"]
 
     # Cross-domain canonical link must be ignored to prevent doc_id hijacking
     spoof_html = '<html><head><title>Mirror</title><link rel="canonical" href="https://evil.example/hijack" /></head><body><main><p>Body text content here.</p></main></body></html>'

@@ -134,6 +134,7 @@ def _run_crawler_background(job_id: int, req: CreateCrawlJobRequest):
     status_code=status.HTTP_201_CREATED,
     summary="Create Crawl Job",
     description="Creates and starts a controlled web crawl job from approved seed URLs.",
+    dependencies=[Depends(_verify_operator_token)],
 )
 async def create_crawl_job(
     request: CreateCrawlJobRequest,
@@ -239,6 +240,7 @@ async def list_crawl_failures(
     "/jobs/{job_id}/pause",
     summary="Pause Crawl Job",
     description="Temporarily halts processing for the specified job.",
+    dependencies=[Depends(_verify_operator_token)],
 )
 async def pause_crawl_job(job_id: int, db: Session = Depends(get_db)):
     job = db.query(CrawlJob).filter(CrawlJob.id == job_id).first()
@@ -256,6 +258,7 @@ async def pause_crawl_job(job_id: int, db: Session = Depends(get_db)):
     "/jobs/{job_id}/resume",
     summary="Resume Crawl Job",
     description="Resumes a paused crawl job.",
+    dependencies=[Depends(_verify_operator_token)],
 )
 async def resume_crawl_job(job_id: int, db: Session = Depends(get_db)):
     job = db.query(CrawlJob).filter(CrawlJob.id == job_id).first()
@@ -289,6 +292,7 @@ async def resume_crawl_job(job_id: int, db: Session = Depends(get_db)):
     "/jobs/{job_id}/cancel",
     summary="Cancel Crawl Job",
     description="Permanently terminates an active or paused crawl job.",
+    dependencies=[Depends(_verify_operator_token)],
 )
 async def cancel_crawl_job(job_id: int, db: Session = Depends(get_db)):
     job = db.query(CrawlJob).filter(CrawlJob.id == job_id).first()

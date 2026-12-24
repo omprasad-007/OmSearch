@@ -28,6 +28,7 @@ class ExtractedDocument:
         fetched_at: datetime,
         published_at: Optional[datetime],
         outgoing_links: List[str],
+        headings: Optional[List[str]] = None,
     ):
         self.url = url
         self.final_url = final_url
@@ -43,6 +44,7 @@ class ExtractedDocument:
         self.fetched_at = fetched_at
         self.published_at = published_at
         self.outgoing_links = outgoing_links
+        self.headings = list(headings) if headings else []
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -51,6 +53,7 @@ class ExtractedDocument:
             "title": self.title,
             "content": self.main_text,
             "snippet": self.meta_description or (self.main_text[:200] + "..."),
+            "headings": self.headings,
             "canonical_url": self.canonical_url or self.final_url,
             "language": self.language,
             "domain": self.domain,
@@ -105,10 +108,26 @@ class HTMLExtractor:
                 fetched_at=fetch_time,
                 published_at=None,
                 outgoing_links=[],
+                headings=[],
             )
 
         # 1. Parse using BeautifulSoup for tags, metadata and links
         soup = BeautifulSoup(html_content, "html.parser")
+
+        # Extract unique H1-H3 headings (excluding script/nav chrome if present)
+        headings: List[str] = []
+        seen_headings = set()
+        for h_tag in soup.find_all(["h1", "h2", "h3"]):
+            h_text = " ".join(h_tag.get_text(" ", strip=True).split())
+            if len(h_text) < 2:
+                continue
+            h_trimmed = h_text[:120]
+            h_key = h_trimmed.lower()
+            if h_key not in seen_headings:
+                seen_headings.add(h_key)
+                headings.append(h_trimmed)
+                if len(headings) >= 15:
+                    break
 
         # Extract title
         if soup.title and soup.title.string:
@@ -211,4 +230,5 @@ class HTMLExtractor:
             fetched_at=fetch_time,
             published_at=published_at,
             outgoing_links=outgoing_links,
+            headings=headings,
         )

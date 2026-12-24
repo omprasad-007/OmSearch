@@ -3,6 +3,7 @@ OM Search - High-Performance SQLite FTS5 Search Repository (Phase 4 Massive Scal
 Enables sub-10ms BM25 ranking across 100k, 1M, and 10M+ documents with zero RAM bloat.
 Disk-backed B-Tree storage + inverted index with native snippet highlighting and WAL mode.
 """
+import json
 import os
 import re
 import time
@@ -17,6 +18,47 @@ from datetime import datetime, timezone
 from app.core.config import get_settings
 
 logger = logging.getLogger("om_repositories.sqlite_fts")
+
+
+def _serialize_headings(headings: Any) -> str:
+    if not headings:
+        return ""
+    if isinstance(headings, str):
+        stripped = headings.strip()
+        if not stripped:
+            return ""
+        try:
+            parsed = json.loads(stripped)
+            if isinstance(parsed, list):
+                headings = parsed
+            else:
+                return json.dumps([stripped[:120]], ensure_ascii=False)
+        except Exception:
+            return json.dumps([stripped[:120]], ensure_ascii=False)
+    cleaned: List[str] = []
+    seen = set()
+    for item in headings:
+        s = " ".join(str(item).split())[:120]
+        if len(s) >= 2 and s.lower() not in seen:
+            seen.add(s.lower())
+            cleaned.append(s)
+            if len(cleaned) >= 15:
+                break
+    return json.dumps(cleaned, ensure_ascii=False) if cleaned else ""
+
+
+def _parse_headings(raw: Any) -> List[str]:
+    if not raw:
+        return []
+    if isinstance(raw, list):
+        return [str(x) for x in raw if x]
+    try:
+        parsed = json.loads(str(raw))
+        if isinstance(parsed, list):
+            return [str(x) for x in parsed if x]
+    except Exception:
+        pass
+    return []
 
 
 class SQLiteFTSRepository:
@@ -93,9 +135,14 @@ class SQLiteFTSRepository:
                 document_type TEXT DEFAULT 'webpage',
                 published_at TEXT,
                 indexed_at TEXT,
-                pagerank REAL DEFAULT 0.0
+                pagerank REAL DEFAULT 0.0,
+                headings TEXT DEFAULT ''
             );
             """)
+            # Non-destructive column migration for existing SQLite indexes
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(documents);").fetchall()}
+            if "headings" not in cols:
+                conn.execute("ALTER TABLE documents ADD COLUMN headings TEXT DEFAULT '';")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_docs_domain ON documents(domain);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_docs_title ON documents(title);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_docs_id ON documents(id);")
@@ -229,6 +276,7 @@ class SQLiteFTSRepository:
         pub = str(doc_dict.get("published_at") or "")
         idx_at = str(doc_dict.get("indexed_at") or datetime.now(timezone.utc).isoformat())
         pr = float(doc_dict.get("pagerank") or 0.0)
+        headings_json = _serialize_headings(doc_dict.get("headings"))
 
         with conn:
             # Check existing row
@@ -240,16 +288,16 @@ class SQLiteFTSRepository:
                 UPDATE documents SET
                     id = ?, url = ?, canonical_url = ?, domain = ?, title = ?,
                     snippet = ?, content = ?, language = ?, document_type = ?,
-                    published_at = ?, indexed_at = ?, pagerank = ?
+                    published_at = ?, indexed_at = ?, pagerank = ?, headings = ?
                 WHERE rowid = ?
-                """, (doc_id, url, canon, dom, title, snippet, content, lang, doc_type, pub, idx_at, pr, rowid))
+                """, (doc_id, url, canon, dom, title, snippet, content, lang, doc_type, pub, idx_at, pr, headings_json, rowid))
             else:
                 conn.execute("""
                 INSERT INTO documents (
                     id, url, canonical_url, domain, title, snippet, content,
-                    language, document_type, published_at, indexed_at, pagerank
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (doc_id, url, canon, dom, title, snippet, content, lang, doc_type, pub, idx_at, pr))
+                    language, document_type, published_at, indexed_at, pagerank, headings
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (doc_id, url, canon, dom, title, snippet, content, lang, doc_type, pub, idx_at, pr, headings_json))
         return True
 
     def index_documents_bulk(self, docs: List[Dict[str, Any]]) -> int:
@@ -273,18 +321,19 @@ class SQLiteFTSRepository:
             pub = str(d.get("published_at") or "")
             idx_at = str(d.get("indexed_at") or now_iso)
             pr = float(d.get("pagerank") or 0.0)
+            headings_json = _serialize_headings(d.get("headings"))
 
             records_to_insert.append((
                 doc_id, url, canon, dom, title, snippet, content,
-                lang, doc_type, pub, idx_at, pr
+                lang, doc_type, pub, idx_at, pr, headings_json
             ))
 
         with conn:
             conn.executemany("""
             INSERT OR REPLACE INTO documents (
                 id, url, canonical_url, domain, title, snippet, content,
-                language, document_type, published_at, indexed_at, pagerank
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                language, document_type, published_at, indexed_at, pagerank, headings
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, records_to_insert)
 
         return len(records_to_insert)
@@ -296,7 +345,9 @@ class SQLiteFTSRepository:
         row = cur.fetchone()
         if not row:
             return None
-        return dict(row)
+        doc = dict(row)
+        doc["headings"] = _parse_headings(doc.get("headings"))
+        return doc
 
     def search_documents(
         self,
@@ -401,7 +452,7 @@ class SQLiteFTSRepository:
             select_sql = f"""
             SELECT 
                 d.id, d.url, d.canonical_url, d.domain, d.title, d.snippet, d.content,
-                d.language, d.document_type, d.published_at, d.indexed_at, d.pagerank,
+                d.language, d.document_type, d.published_at, d.indexed_at, d.pagerank, d.headings,
                 ranked.highlighted_snippet AS highlighted_snippet,
                 -ranked.score AS bm25_score,
                 (
@@ -453,6 +504,7 @@ class SQLiteFTSRepository:
                     "published_at": r["published_at"],
                     "indexed_at": r["indexed_at"],
                     "pagerank": float(r["pagerank"] or 0.0),
+                    "headings": _parse_headings(r["headings"]),
                 }
                 hl = r["highlighted_snippet"] or r["snippet"]
                 highlight_dict = {"content": [hl]} if hl else {}
@@ -486,6 +538,7 @@ class SQLiteFTSRepository:
             )
             for r in cur.fetchall():
                 doc_dict = dict(r)
+                doc_dict["headings"] = _parse_headings(doc_dict.get("headings"))
                 hits.append({
                     "_id": r["id"],
                     "_score": 1.0 + float(r["pagerank"] or 0.0),

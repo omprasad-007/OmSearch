@@ -11,6 +11,7 @@ export interface SearchResultItem {
   indexed_at?: string;
   score: number;
   document_type: string;
+  headings?: string[];
   highlights: string[];
   explanation?: string[];
   features?: Record<string, number>;

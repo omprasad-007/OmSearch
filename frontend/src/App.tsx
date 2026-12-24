@@ -14,6 +14,65 @@ const EXAMPLE_QUERIES = [
   'Solar System',
 ];
 
+const HISTORY_ENABLED_KEY = 'om_search_history_enabled';
+const HISTORY_ITEMS_KEY = 'om_search_history';
+const MAX_HISTORY_ITEMS = 10;
+
+function stripMarkTags(text?: string | null): string {
+  return (text || '').replace(/<\/?mark>/gi, '').trim();
+}
+
+function loadHistoryEnabled(): boolean {
+  try {
+    return window.localStorage.getItem(HISTORY_ENABLED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function loadSearchHistory(): string[] {
+  try {
+    const raw = window.localStorage.getItem(HISTORY_ITEMS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, MAX_HISTORY_ITEMS);
+  } catch {
+    return [];
+  }
+}
+
+function readSearchStateFromUrl(params: URLSearchParams) {
+  const modeRaw = (params.get('mode') || 'hybrid').toLowerCase();
+  const mode: 'hybrid' | 'keyword' | 'semantic' =
+    modeRaw === 'keyword' || modeRaw === 'semantic' ? modeRaw : 'hybrid';
+  const parsedPage = parseInt(params.get('p') || '1', 10);
+  return {
+    q: params.get('q') || '',
+    p: Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1,
+    mode,
+    domain: params.get('domain') || '',
+    contentType: params.get('type') || '',
+    exactPhrase: params.get('phrase') || '',
+    dateFrom: params.get('from') || '',
+    dateTo: params.get('to') || '',
+    lang: params.get('lang') || '',
+    safeSearch: params.get('safe') !== 'false',
+  };
+}
+
+function isKnowledgeCardCandidate(top: SearchResultItem | undefined, rawQuery: string): boolean {
+  if (!top) return false;
+  const cleanTitle = stripMarkTags(top.title).toLowerCase();
+  const cleanQuery = rawQuery.trim().toLowerCase();
+  if (!cleanTitle || !cleanQuery) return false;
+  const isEncyclopedia =
+    top.document_type === 'encyclopedia' ||
+    (top.domain || '').toLowerCase().includes('wikipedia.org');
+  const isExactTitle = cleanTitle === cleanQuery;
+  return isExactTitle || (isEncyclopedia && top.score >= 0.9 && cleanTitle.includes(cleanQuery));
+}
+
 export const App: React.FC = () => {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -24,7 +83,12 @@ export const App: React.FC = () => {
   const [contentTypeFilter, setContentTypeFilter] = useState('');
   const [exactPhraseFilter, setExactPhraseFilter] = useState('');
   const [dateFromFilter, setDateFromFilter] = useState('');
+  const [dateToFilter, setDateToFilter] = useState('');
+  const [langFilter, setLangFilter] = useState('');
+  const [safeSearch, setSafeSearch] = useState(true);
   const [devExplain, setDevExplain] = useState(false);
+  const [historyEnabled, setHistoryEnabled] = useState<boolean>(() => loadHistoryEnabled());
+  const [searchHistory, setSearchHistory] = useState<string[]>(() => loadSearchHistory());
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<SearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,17 +127,47 @@ export const App: React.FC = () => {
   const resultsInputRef = useRef<HTMLInputElement>(null);
   const searchFormRef = useRef<HTMLDivElement>(null);
 
-  // Sync URL search parameters on initial load
+  // Sync URL search parameters on initial load & browser back/forward navigation
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const qParam = params.get('q');
-    const pParam = parseInt(params.get('p') || '1', 10);
-    if (qParam) {
-      setQuery(qParam);
-      setPage(pParam);
-      executeSearch(qParam, pParam);
-      document.title = `${qParam} — OM Search`;
-    }
+    const hydrateFromUrl = () => {
+      const state = readSearchStateFromUrl(new URLSearchParams(window.location.search));
+      setSearchMode(state.mode);
+      setDomainFilter(state.domain);
+      setContentTypeFilter(state.contentType);
+      setExactPhraseFilter(state.exactPhrase);
+      setDateFromFilter(state.dateFrom);
+      setDateToFilter(state.dateTo);
+      setLangFilter(state.lang);
+      setSafeSearch(state.safeSearch);
+      if (state.q) {
+        setQuery(state.q);
+        setPage(state.p);
+        executeSearch(
+          state.q,
+          state.p,
+          {
+            mode: state.mode,
+            domain: state.domain || undefined,
+            contentType: state.contentType || undefined,
+            exactPhrase: state.exactPhrase || undefined,
+            dateFrom: state.dateFrom || undefined,
+            dateTo: state.dateTo || undefined,
+            lang: state.lang || undefined,
+            safeSearch: state.safeSearch,
+          },
+          false
+        );
+        document.title = `${state.q} — OM Search`;
+      } else {
+        setData(null);
+        setQuery('');
+        setPage(1);
+        document.title = 'OM Search — Independent Web Search Engine';
+      }
+    };
+
+    hydrateFromUrl();
+    window.addEventListener('popstate', hydrateFromUrl);
     fetchStats().then((s) => s && setStats(s));
     const syncInterval = setInterval(() => {
       fetchStats().then((s) => s && setStats(s));
@@ -98,6 +192,7 @@ export const App: React.FC = () => {
     }, 250);
 
     return () => {
+      window.removeEventListener('popstate', hydrateFromUrl);
       clearInterval(syncInterval);
       clearInterval(ticker);
     };
@@ -165,10 +260,51 @@ export const App: React.FC = () => {
     return () => document.removeEventListener('click', handleClickOutside);
   }, []);
 
+  const recordLocalHistory = (term: string) => {
+    if (!historyEnabled) return;
+    const cleanTerm = term.trim();
+    if (!cleanTerm) return;
+    setSearchHistory((prev) => {
+      const next = [cleanTerm, ...prev.filter((item) => item.toLowerCase() !== cleanTerm.toLowerCase())].slice(
+        0,
+        MAX_HISTORY_ITEMS
+      );
+      try {
+        window.localStorage.setItem(HISTORY_ITEMS_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const toggleHistoryEnabled = (enabled: boolean) => {
+    setHistoryEnabled(enabled);
+    try {
+      window.localStorage.setItem(HISTORY_ENABLED_KEY, enabled ? 'true' : 'false');
+    } catch {}
+  };
+
+  const clearLocalHistory = () => {
+    setSearchHistory([]);
+    try {
+      window.localStorage.removeItem(HISTORY_ITEMS_KEY);
+    } catch {}
+  };
+
+  const hasActiveFilters = Boolean(
+    domainFilter.trim() ||
+    contentTypeFilter ||
+    exactPhraseFilter.trim() ||
+    dateFromFilter ||
+    dateToFilter ||
+    langFilter ||
+    !safeSearch
+  );
+
   const executeSearch = async (
     searchQuery: string,
     searchPage: number = 1,
-    overrideFilters?: Partial<SearchFilters>
+    overrideFilters?: Partial<SearchFilters>,
+    pushHistory: boolean = true
   ) => {
     const clean = searchQuery.trim();
     if (!clean) return;
@@ -183,14 +319,42 @@ export const App: React.FC = () => {
       contentType: overrideFilters?.contentType !== undefined ? overrideFilters.contentType : (contentTypeFilter || undefined),
       exactPhrase: overrideFilters?.exactPhrase !== undefined ? overrideFilters.exactPhrase : (exactPhraseFilter.trim() || undefined),
       dateFrom: overrideFilters?.dateFrom !== undefined ? overrideFilters.dateFrom : (dateFromFilter || undefined),
+      dateTo: overrideFilters?.dateTo !== undefined ? overrideFilters.dateTo : (dateToFilter || undefined),
+      lang: overrideFilters?.lang !== undefined ? overrideFilters.lang : (langFilter || undefined),
+      safeSearch: overrideFilters?.safeSearch !== undefined ? overrideFilters.safeSearch : safeSearch,
       explain: overrideFilters?.explain !== undefined ? overrideFilters.explain : devExplain,
     };
 
-    // Update browser URL and dynamic SEO metadata
+    // Update browser URL with full search + filter state and dynamic SEO metadata
     const url = new URL(window.location.href);
     url.searchParams.set('q', clean);
     url.searchParams.set('p', searchPage.toString());
-    window.history.pushState({}, '', url.toString());
+    if (effectiveFilters.mode && effectiveFilters.mode !== 'hybrid') {
+      url.searchParams.set('mode', effectiveFilters.mode);
+    } else {
+      url.searchParams.delete('mode');
+    }
+    const syncParam = (key: string, val?: string) => {
+      if (val && val.trim()) url.searchParams.set(key, val.trim());
+      else url.searchParams.delete(key);
+    };
+    syncParam('domain', effectiveFilters.domain);
+    syncParam('type', effectiveFilters.contentType);
+    syncParam('phrase', effectiveFilters.exactPhrase);
+    syncParam('from', effectiveFilters.dateFrom);
+    syncParam('to', effectiveFilters.dateTo);
+    syncParam('lang', effectiveFilters.lang);
+    if (effectiveFilters.safeSearch === false) {
+      url.searchParams.set('safe', 'false');
+    } else {
+      url.searchParams.delete('safe');
+    }
+    if (pushHistory) {
+      window.history.pushState({}, '', url.toString());
+      recordLocalHistory(clean);
+    } else {
+      window.history.replaceState({}, '', url.toString());
+    }
 
     document.title = `${clean} — OM Search`;
     const metaDesc = document.querySelector('meta[name="description"]');
@@ -224,6 +388,14 @@ export const App: React.FC = () => {
     const url = new URL(window.location.href);
     url.searchParams.delete('q');
     url.searchParams.delete('p');
+    url.searchParams.delete('mode');
+    url.searchParams.delete('domain');
+    url.searchParams.delete('type');
+    url.searchParams.delete('phrase');
+    url.searchParams.delete('from');
+    url.searchParams.delete('to');
+    url.searchParams.delete('lang');
+    url.searchParams.delete('safe');
     window.history.pushState({}, '', url.toString());
     document.title = 'OM Search — Independent Web Search Engine';
     const metaDesc = document.querySelector('meta[name="description"]');
@@ -456,6 +628,43 @@ export const App: React.FC = () => {
                       className="absolute top-[calc(100%+8px)] left-1 right-1 bg-white rounded-xl shadow-[0_8px_30px_rgba(32,33,31,0.08)] border border-[#e4e2dd] py-2.5 z-40 backdrop-blur-sm"
                       role="listbox"
                     >
+                      {query.length === 0 && historyEnabled && searchHistory.length > 0 && (
+                        <div className="mb-2 pb-1.5 border-b border-[#e4e2dd]/70">
+                          <div className="flex items-center justify-between px-3.5 pb-1">
+                            <span className="text-[11px] text-[#5e5f5b] uppercase tracking-wider font-semibold">
+                              Recent Searches (Local Only)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                clearLocalHistory();
+                              }}
+                              className="text-[11px] text-[#a03b14] hover:underline border-none bg-transparent cursor-pointer p-0"
+                            >
+                              Clear
+                            </button>
+                          </div>
+                          {searchHistory.map((item, hIdx) => (
+                            <div
+                              key={`hist-${hIdx}`}
+                              role="option"
+                              tabIndex={0}
+                              onClick={() => {
+                                setQuery(item);
+                                executeSearch(item);
+                              }}
+                              className="flex items-center gap-2.5 px-3.5 py-1.5 cursor-pointer hover:bg-[#efeeea] text-[#1b1c1a] transition-colors rounded-lg mx-1"
+                            >
+                              <span className="material-symbols-outlined text-[#5e5f5b] text-[16px]">
+                                history
+                              </span>
+                              <span className="text-[13px] truncate">{item}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
                       <div className="flex items-center justify-between px-3.5 pb-1.5 border-b border-[#e4e2dd]/60 mb-1">
                         <span className="text-[11px] text-[#5e5f5b] uppercase tracking-wider font-semibold">
                           Verified Indexed Records
@@ -793,6 +1002,41 @@ export const App: React.FC = () => {
                     aria-label="From date"
                   />
 
+                  <input
+                    type="date"
+                    value={dateToFilter}
+                    onChange={(e) => setDateToFilter(e.target.value)}
+                    className="px-2 py-1 rounded-lg border border-[#e4e2dd] bg-white text-[#1b1c1a] text-[12px] focus:outline-none focus:border-[#a03b14]"
+                    aria-label="To date"
+                  />
+
+                  <select
+                    value={langFilter}
+                    onChange={(e) => setLangFilter(e.target.value)}
+                    className="px-2 py-1 rounded-lg border border-[#e4e2dd] bg-white text-[#1b1c1a] text-[12px] focus:outline-none focus:border-[#a03b14]"
+                    aria-label="Language filter"
+                  >
+                    <option value="">All languages</option>
+                    <option value="en">English (en)</option>
+                    <option value="es">Spanish (es)</option>
+                    <option value="fr">French (fr)</option>
+                    <option value="de">German (de)</option>
+                    <option value="hi">Hindi (hi)</option>
+                  </select>
+
+                  <label className="inline-flex items-center gap-1 text-[#57423b] cursor-pointer select-none px-1">
+                    <input
+                      type="checkbox"
+                      checked={safeSearch}
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        setSafeSearch(next);
+                        executeSearch(data.query, 1, { safeSearch: next });
+                      }}
+                    />
+                    <span>Safe search</span>
+                  </label>
+
                   <button
                     type="button"
                     onClick={() => executeSearch(data.query, 1)}
@@ -801,7 +1045,7 @@ export const App: React.FC = () => {
                     Apply
                   </button>
 
-                  {(domainFilter || contentTypeFilter || exactPhraseFilter || dateFromFilter) && (
+                  {hasActiveFilters && (
                     <button
                       type="button"
                       onClick={() => {
@@ -809,11 +1053,17 @@ export const App: React.FC = () => {
                         setContentTypeFilter('');
                         setExactPhraseFilter('');
                         setDateFromFilter('');
+                        setDateToFilter('');
+                        setLangFilter('');
+                        setSafeSearch(true);
                         executeSearch(data.query, 1, {
                           domain: undefined,
                           contentType: undefined,
                           exactPhrase: undefined,
                           dateFrom: undefined,
+                          dateTo: undefined,
+                          lang: undefined,
+                          safeSearch: true,
                         });
                       }}
                       className="px-2 py-1 rounded-lg bg-[#efeeea] text-[#57423b] border-none cursor-pointer hover:text-[#1b1c1a]"
@@ -897,12 +1147,67 @@ export const App: React.FC = () => {
                       <p className="text-[14px] text-[#57423b] mb-4">
                         Try searching broad terms like "quantum mechanics", "artificial intelligence", "python", or "cricket".
                       </p>
-                      <button
-                        onClick={handleResetHome}
-                        className="px-4 py-2 rounded-lg bg-[#efeeea] hover:bg-[#a03b14] hover:text-white text-[#1b1c1a] text-[13px] font-medium transition-colors cursor-pointer border-none"
-                      >
-                        Return Home
-                      </button>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {hasActiveFilters && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDomainFilter('');
+                              setContentTypeFilter('');
+                              setExactPhraseFilter('');
+                              setDateFromFilter('');
+                              setDateToFilter('');
+                              setLangFilter('');
+                              setSafeSearch(true);
+                              executeSearch(data.query, 1, {
+                                domain: undefined,
+                                contentType: undefined,
+                                exactPhrase: undefined,
+                                dateFrom: undefined,
+                                dateTo: undefined,
+                                lang: undefined,
+                                safeSearch: true,
+                              });
+                            }}
+                            className="px-3.5 py-1.5 rounded-lg bg-[#a03b14] text-white text-[13px] font-medium hover:bg-[#842e0f] transition-colors cursor-pointer border-none"
+                          >
+                            Clear filters
+                          </button>
+                        )}
+                        {searchMode !== 'hybrid' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchMode('hybrid');
+                              executeSearch(data.query, 1, { mode: 'hybrid' });
+                            }}
+                            className="px-3.5 py-1.5 rounded-lg bg-white border border-[#e4e2dd] hover:border-[#a03b14] text-[#1b1c1a] text-[13px] font-medium transition-colors cursor-pointer"
+                          >
+                            Switch to Hybrid
+                          </button>
+                        )}
+                        {(data.query.includes('"') || exactPhraseFilter) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const unquoted = data.query.replace(/"/g, '').trim();
+                              setQuery(unquoted);
+                              setExactPhraseFilter('');
+                              executeSearch(unquoted, 1, { exactPhrase: undefined });
+                            }}
+                            className="px-3.5 py-1.5 rounded-lg bg-white border border-[#e4e2dd] hover:border-[#a03b14] text-[#1b1c1a] text-[13px] font-medium transition-colors cursor-pointer"
+                          >
+                            Search without quotes
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleResetHome}
+                          className="px-3.5 py-1.5 rounded-lg bg-[#efeeea] hover:bg-[#a03b14] hover:text-white text-[#1b1c1a] text-[13px] font-medium transition-colors cursor-pointer border-none"
+                        >
+                          Return Home
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     getFilteredResults(data.results).map((item, index) => {
@@ -1034,6 +1339,55 @@ export const App: React.FC = () => {
 
                 {/* Right Knowledge / Metadata Rail (320px) */}
                 <aside className="w-full lg:w-[320px] shrink-0 flex flex-col gap-4">
+                  {/* Dynamic Knowledge Card for top high-confidence encyclopedia or exact-title hit */}
+                  {isKnowledgeCardCandidate(data.results[0], data.query) && (
+                    <section
+                      aria-label="Knowledge Summary"
+                      className="bg-white p-4 rounded-xl border border-[#e4e2dd] shadow-[0_2px_10px_rgba(32,33,31,0.04)]"
+                    >
+                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#e4e2dd]">
+                        <span className="text-[11px] uppercase tracking-wider text-[#a03b14] font-semibold">
+                          Knowledge Summary
+                        </span>
+                        <span className="font-mono text-[11px] text-[#5e5f5b] truncate max-w-[160px]">
+                          {data.results[0].domain}
+                        </span>
+                      </div>
+                      <h3 className="font-['Newsreader',serif] text-[19px] leading-snug font-semibold text-[#1b1c1a] mb-1.5">
+                        <a
+                          href={getSafeHttpUrl(data.results[0].url)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="hover:text-[#a03b14] hover:underline"
+                        >
+                          {renderHighlightedText(data.results[0].title)}
+                        </a>
+                      </h3>
+                      <p className="text-[13px] leading-relaxed text-[#57423b] mb-3">
+                        {renderHighlightedText(data.results[0].snippet)}
+                      </p>
+                      {data.results[0].headings && data.results[0].headings.length > 0 && (
+                        <div className="pt-2 mb-2 border-t border-[#e4e2dd]/70">
+                          <div className="text-[11px] uppercase tracking-wider text-[#5e5f5b] font-semibold mb-1">
+                            Section Outline
+                          </div>
+                          <ul className="space-y-0.5 text-[12px] text-[#57423b] list-disc list-inside">
+                            {data.results[0].headings.slice(0, 4).map((heading, hIdx) => (
+                              <li key={hIdx} className="truncate">
+                                {heading}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {data.results[0].published_at && (
+                        <div className="font-mono text-[11px] text-[#5e5f5b] pt-1">
+                          Updated: {data.results[0].published_at.slice(0, 10)}
+                        </div>
+                      )}
+                    </section>
+                  )}
+
                   {/* Knowledge Card */}
                   <div className="bg-[#f5f3f0] p-4 rounded-xl border border-[#e4e2dd]">
                     <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#e4e2dd]">
@@ -1085,6 +1439,30 @@ export const App: React.FC = () => {
                           "exact phrase"
                         </code>
                         <span className="text-[#57423b]">Strict verbatim sentence match.</span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <code className="font-mono text-[12px] bg-[#efeeea] px-1 py-0.5 rounded text-[#a03b14] font-semibold shrink-0">
+                          intitle:term
+                        </code>
+                        <span className="text-[#57423b]">Require term inside page title.</span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <code className="font-mono text-[12px] bg-[#efeeea] px-1 py-0.5 rounded text-[#a03b14] font-semibold shrink-0">
+                          inurl:path
+                        </code>
+                        <span className="text-[#57423b]">Match segment inside result URL.</span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <code className="font-mono text-[12px] bg-[#efeeea] px-1 py-0.5 rounded text-[#a03b14] font-semibold shrink-0">
+                          filetype:type
+                        </code>
+                        <span className="text-[#57423b]">Filter by document type or extension.</span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <code className="font-mono text-[12px] bg-[#efeeea] px-1 py-0.5 rounded text-[#a03b14] font-semibold shrink-0">
+                          after:/before:
+                        </code>
+                        <span className="text-[#57423b]">Date bounds in YYYY-MM-DD format.</span>
                       </div>
                     </div>
                   </div>
@@ -1291,6 +1669,35 @@ export const App: React.FC = () => {
                   <span className="w-2 h-2 rounded-full bg-[#37654d] animate-pulse" />
                   Online & Operational
                 </span>
+              </div>
+            </div>
+
+            {/* Local-Only Opt-In Search History */}
+            <div className="py-2.5 px-3 rounded-xl bg-white border border-[#e4e2dd] mb-3 text-[12px] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-[#1b1c1a] font-medium cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={historyEnabled}
+                    onChange={(e) => toggleHistoryEnabled(e.target.checked)}
+                  />
+                  <span>Enable local search history</span>
+                </label>
+                <span className="font-mono text-[11px] text-[#5e5f5b]">
+                  {searchHistory.length}/{MAX_HISTORY_ITEMS}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[#5e5f5b]">
+                <span>Stored only in this browser (never sent to servers).</span>
+                {searchHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearLocalHistory}
+                    className="text-[#a03b14] hover:underline font-medium border-none bg-transparent cursor-pointer p-0 shrink-0"
+                  >
+                    Clear history
+                  </button>
+                )}
               </div>
             </div>
 

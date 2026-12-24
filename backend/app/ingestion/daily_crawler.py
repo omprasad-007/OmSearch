@@ -260,11 +260,27 @@ def extract_page_metadata(html_content: str, base_url: str) -> Dict[str, Any]:
         if len(same_domain_links) >= 30 and len(external_links) >= 10:
             break
 
-    # Strip navigation chrome before extracting body text for cleaner snippets & indexing
+    # Strip navigation chrome before extracting headings and body text for cleaner snippets & indexing
     for chrome_tag in soup(["nav", "footer", "aside"]):
         chrome_tag.decompose()
 
     main_container = soup.find("main") or soup.find("article") or soup.body or soup
+
+    # Extract unique H1-H3 headings from main content
+    headings: List[str] = []
+    seen_headings: Set[str] = set()
+    for h_tag in main_container.find_all(["h1", "h2", "h3"]):
+        h_text = " ".join(h_tag.get_text(" ", strip=True).split())
+        if len(h_text) < 2:
+            continue
+        h_trimmed = h_text[:120]
+        h_key = h_trimmed.lower()
+        if h_key not in seen_headings:
+            seen_headings.add(h_key)
+            headings.append(h_trimmed)
+            if len(headings) >= 15:
+                break
+
     plain_body = " ".join(main_container.get_text(" ", strip=True).split())[:4000]
 
     snippet = meta_desc or (plain_body[:240] + ("..." if len(plain_body) > 240 else ""))
@@ -273,6 +289,7 @@ def extract_page_metadata(html_content: str, base_url: str) -> Dict[str, Any]:
         "title": page_title[:200],
         "snippet": snippet[:300],
         "body": plain_body,
+        "headings": headings,
         "canonical_url": canonical_url,
         "links": same_domain_links + external_links,
     }
@@ -1005,6 +1022,7 @@ async def run_daily_crawl_cycle(
                     "category": "Daily Web Crawl",
                     "title": meta["title"],
                     "snippet": meta["snippet"],
+                    "headings": meta.get("headings", []),
                     "content": f"{meta['title']}\n\nDomain: {domain}\nURL: {final_url}\n\n{body}",
                     "content_hash": content_hash,
                     "language": "en",
@@ -1015,6 +1033,14 @@ async def run_daily_crawl_cycle(
                 }
 
                 await asyncio.to_thread(fts_repo.index_document, doc)
+                if settings.SEMANTIC_SEARCH_ENABLED:
+                    try:
+                        from app.semantic.vector_store import get_vector_store
+                        headings_text = " ".join(meta.get("headings") or [])
+                        emb_text = f"{meta['title']} {headings_text} {meta['snippet']} {body[:1500]}"
+                        get_vector_store().upsert_embedding_async(doc_id, emb_text)
+                    except Exception as emb_exc:
+                        logger.debug("Auto-embedding hook skipped for %s: %s", doc_id, emb_exc)
                 await asyncio.to_thread(
                     _update_frontier_record,
                     final_url,

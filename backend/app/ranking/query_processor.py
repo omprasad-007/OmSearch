@@ -13,7 +13,11 @@ STOP_WORDS: Set[str] = {
     "him", "them", "us", "can", "could", "should", "would", "do", "does", "did",
 }
 
-_OPERATOR_RE = re.compile(r"\b(site|domain|lang):([^\s\"']+)", re.IGNORECASE)
+_OPERATOR_RE = re.compile(
+    r'\b(site|domain|lang|intitle|inurl|filetype|after|before):("([^"]+)"|\'([^\']+)\'|([^\s"\']+))',
+    re.IGNORECASE,
+)
+_DATE_OP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _EXCLUDED_TERM_RE = re.compile(r"(?:^|\s)(?:-|\bNOT\s+)([a-zA-Z0-9_.\-]+)", re.IGNORECASE)
 
 _LANG_HINTS: Dict[str, Set[str]] = {
@@ -84,6 +88,11 @@ class ProcessedQuery:
     content_tokens: List[str] = field(default_factory=list)
     domain_filter: Optional[str] = None
     language_filter: Optional[str] = None
+    intitle_terms: List[str] = field(default_factory=list)
+    inurl_terms: List[str] = field(default_factory=list)
+    content_type_filter: Optional[str] = None
+    date_from_filter: Optional[str] = None
+    date_to_filter: Optional[str] = None
     excluded_terms: List[str] = field(default_factory=list)
     boolean_operator: str = "AND"  # AND | OR
     term_variants: Dict[str, List[str]] = field(default_factory=dict)
@@ -159,18 +168,38 @@ class QueryProcessor:
         # 1. Unicode NFKC normalization
         norm_text = unicodedata.normalize("NFKC", clean_raw)
 
-        # 1b. Parse inline search operators (site:, domain:, lang:)
+        # 1b. Parse inline search operators (site:, domain:, lang:, intitle:, inurl:, filetype:, after:, before:)
         domain_filter: Optional[str] = None
         language_filter: Optional[str] = None
+        intitle_terms: List[str] = []
+        inurl_terms: List[str] = []
+        content_type_filter: Optional[str] = None
+        date_from_filter: Optional[str] = None
+        date_to_filter: Optional[str] = None
 
         def _extract_op(match: re.Match) -> str:
-            nonlocal domain_filter, language_filter
+            nonlocal domain_filter, language_filter, content_type_filter, date_from_filter, date_to_filter
             op = match.group(1).lower()
-            val = match.group(2).strip().lower()
-            if op in ("site", "domain") and val and not domain_filter:
+            raw_val = match.group(3) or match.group(4) or match.group(5) or ""
+            val = raw_val.strip().lower()
+            if not val:
+                return " "
+            if op in ("site", "domain") and not domain_filter:
                 domain_filter = val
-            elif op == "lang" and val and not language_filter:
+            elif op == "lang" and not language_filter:
                 language_filter = val
+            elif op == "intitle":
+                if val not in intitle_terms:
+                    intitle_terms.append(val)
+            elif op == "inurl":
+                if val not in inurl_terms:
+                    inurl_terms.append(val)
+            elif op == "filetype" and not content_type_filter:
+                content_type_filter = val
+            elif op == "after" and not date_from_filter and _DATE_OP_RE.match(val):
+                date_from_filter = val
+            elif op == "before" and not date_to_filter and _DATE_OP_RE.match(val):
+                date_to_filter = val
             return " "
 
         text_without_ops = _OPERATOR_RE.sub(_extract_op, norm_text)
@@ -247,6 +276,11 @@ class QueryProcessor:
             content_tokens=content_tokens,
             domain_filter=domain_filter,
             language_filter=language_filter,
+            intitle_terms=intitle_terms,
+            inurl_terms=inurl_terms,
+            content_type_filter=content_type_filter,
+            date_from_filter=date_from_filter,
+            date_to_filter=date_to_filter,
             excluded_terms=excluded_terms,
             boolean_operator=boolean_operator,
             term_variants=term_variants,
